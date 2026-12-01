@@ -2,9 +2,20 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import styles from "./downloads.module.css";
 
-const release = "https://github.com/topnodrog/junctiongenerator/releases";
+const repository = "https://github.com/topnodrog/junctiongenerator";
+const release = `${repository}/releases`;
 const tag = "jgtc-volunteer-2026-11-22";
 const zip = `${release}/download/${tag}/JGTC-Volunteer-Windows-x64-2026-11-22.zip`;
+
+function volunteerConnectionAddress(): string | undefined {
+  const address = process.env.NEXT_PUBLIC_JGTC_VOLUNTEER_SEED_URL?.trim();
+  if (!address?.startsWith("wss://") || !URL.canParse(address)) return;
+
+  const url = new URL(address);
+  if (!url.hostname || url.username || url.password || url.search || url.hash) return;
+
+  return address;
+}
 
 export const metadata: Metadata = {
   title: "Node downloads | Junction Generator",
@@ -14,6 +25,8 @@ export const metadata: Metadata = {
 };
 
 export default function DownloadsPage() {
+  const connectionAddress = volunteerConnectionAddress();
+
   return (
     <div className="jg-testnet-page">
       <header className="jg-simple-nav">
@@ -33,7 +46,29 @@ export default function DownloadsPage() {
             <small>ZIP · 42.5 MiB · November 22, 2026</small>
           </div>
           <div className={styles.setup}>
-            <h3>Join the soak</h3>
+            <h3>Connect to the testnet</h3>
+            {connectionAddress ? (
+              <p>
+                <strong>Testnet connection address</strong>
+                <br />
+                <code>{connectionAddress}</code>
+              </p>
+            ) : (
+              <p>
+                A testnet connection address has not been published here yet. If you do not
+                already have one, wait for a connection address before setting up a wallet.
+              </p>
+            )}
+            <p>
+              If you only want to check whether a node connects and syncs, you can{" "}
+              <a
+                className="jg-text-link"
+                href={`${repository}/blob/${tag}/packages/jgc-node/docs/RUN-A-NODE.md#check-that-it-is-working`}
+              >
+                run an observer node without a wallet
+              </a>.
+            </p>
+            <h3>Join as a participant</h3>
             <ol>
               <li>Extract the entire ZIP to a folder.</li>
               <li>
@@ -44,7 +79,9 @@ export default function DownloadsPage() {
               <li>
                 Double-click <strong>Join JGTC Soak.cmd</strong>. If your existing JGTC testnet wallet
                 is saved elsewhere, use <strong>Browse</strong> to select its encrypted wallet file.
-                Paste the seed address from your coordinator and click <strong>Join testnet</strong>.
+                Enter the testnet connection address (the <code>wss://</code> URL) in the{" "}
+                <strong>Seed address</strong> field and click <strong>Join testnet</strong>.
+                Keep your wallet recovery words on paper.
               </li>
               <li>
                 In the terminal, unlock your wallet, choose the CPU and memory you want to share,

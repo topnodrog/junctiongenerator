@@ -8,6 +8,7 @@
 .setup h3 { font-size: 1.2rem; font-weight: 650; }
 .setup ol { list-style: decimal; padding-left: 1.4rem; margin-top: .7rem; }
 .setup li + li { margin-top: .5rem; }
+.setup code { overflow-wrap: anywhere; }
 .release details { grid-column: 1 / -1; border-top: 1px solid #325749; padding-top: 1.1rem; }
 .release summary { color: #9fedd0; cursor: pointer; width: fit-content; }
 .release details code { display: block; overflow-wrap: anywhere; margin-bottom: .75rem; }
