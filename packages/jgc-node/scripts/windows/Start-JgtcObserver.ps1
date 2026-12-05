@@ -21,5 +21,5 @@ if ($seed -notmatch '^wss://') { throw 'Enter a public testnet connection URL st
 Get-ChildItem Env:JGC_* | ForEach-Object { Remove-Item -LiteralPath "Env:$($_.Name)" }
 $dataDir = Join-Path $env:LOCALAPPDATA 'JunctionGenerator\observer'
 Write-Host 'Open the local status link below to check peer count and block height. Press Ctrl+C to stop.'
-& $node $entrypoint --seed $seed --datadir $dataDir --host '127.0.0.1' --port 0 --status-host '127.0.0.1' --status-port 0
+& $node $entrypoint --seed-only --seed $seed --datadir $dataDir --host '127.0.0.1' --port 0 --status-host '127.0.0.1' --status-port 0
 exit $LASTEXITCODE

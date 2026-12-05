@@ -7,7 +7,7 @@
  */
 import type { NodeConfig } from "../types/index.js";
 import { JGCNode } from "../network/node.js";
-import { startP2PServer, maintainPeers, type PeerLinks, type P2PServer } from "../network/transport.js";
+import { startP2PServer, connectToPeers, maintainPeers, type PeerLinks, type P2PServer } from "../network/transport.js";
 import { startStatusServer, type NodeStatus, type StatusServerHandle } from "../network/status-server.js";
 import {
   createNetworkGenesis,
@@ -116,7 +116,9 @@ async function main(): Promise<void> {
 
   try {
     p2p = await startP2PServer(node, opts.port, opts.host);
-    links = maintainPeers(node, opts.seeds, { maxOutbound: 8 });
+    links = argv.includes("--seed-only")
+      ? connectToPeers(node, opts.seeds)
+      : maintainPeers(node, opts.seeds, { maxOutbound: 8 });
     status = await startStatusServer((): NodeStatus => {
       const chain = node.getChainInfo();
       const producerStatus = producer.getStatus();
