@@ -5,6 +5,19 @@ signed resource agreement, local hashing and real **testnet** settlement.
 The workload is synthetic. A signed card authorizes a local demonstration and
 records the choice. Participants pay for their own electricity and connectivity.
 
+## Check the Windows connection without a wallet
+
+In a Windows ZIP that includes **Check JGTC Connection.cmd**, extract the
+entire ZIP and double-click that launcher. Paste the public `wss://` testnet
+connection URL. Open the local status link printed in the terminal. A
+`peerCount` above zero confirms a peer connection. Compare `height` with
+the seed's current height to check synchronization.
+
+The observer stores its chain in
+`%LOCALAPPDATA%\JunctionGenerator\observer` and reuses it on restart.
+Press Ctrl+C to stop. To contribute compute and earn testnet receipts,
+use the separate participant setup below instead.
+
 ## Join or pause on Windows
 
 1. Extract the coordinator's **JGTC-Wallet-Windows-x64.zip**. Double-click
