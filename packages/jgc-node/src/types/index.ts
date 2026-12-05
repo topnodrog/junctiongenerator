@@ -455,6 +455,8 @@ export interface NodeConfig {
   peerMessageWindowMs?: number;
   peerBanScore?: number;
   peerBanDurationMs?: number;
+  /** Maximum time without a header response or block-download progress. Defaults to 60 seconds. */
+  peerSyncTimeoutMs?: number;
   /** Compatibility identity committed in VERSION. Public networks should set
    *  all fields and require them before any chain data is exchanged. */
   chainId?: string;
