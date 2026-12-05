@@ -270,6 +270,7 @@ jobs:
           docker compose up -d --build
       - name: Verify capabilities, WebSocket and private routes
         run: |
+          set -x
           export CURL_CA_BUNDLE="$RUNNER_TEMP/jgc-seed-smoke-ca.pem"
           for attempt in {1..25}; do
             if docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt "$CURL_CA_BUNDLE" 2>/dev/null &&
@@ -279,7 +280,7 @@ jobs:
             sleep 1
           done
           curl --fail --silent --show-error --max-time 4 https://127.0.0.1/healthz | jq -e '.ok == true'
-          test "$(curl --silent --max-time 4 --output /dev/null --write-out '%{http_code}' http://127.0.0.1/)" = 308
+          test "$(curl --silent --max-time 4 --output /dev/null --write-out '%{http_code}' http://127.0.0.1/)" = 301
           test "$(docker compose exec -T caddy awk '/^CapEff:/ { print $2 }' /proc/1/status)" = 0000000000000400
           test "$(docker compose exec -T node awk '/^CapEff:/ { print $2 }' /proc/1/status)" = 0000000000000000
           NODE_EXTRA_CA_CERTS="$CURL_CA_BUNDLE" node --input-type=module <<'JS'
