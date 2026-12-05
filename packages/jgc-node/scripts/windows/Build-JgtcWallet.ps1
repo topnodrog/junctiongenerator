@@ -31,6 +31,8 @@ if ($LASTEXITCODE -ne 0) { throw 'Wallet compilation failed.' }
 Copy-Item -LiteralPath (Join-Path $packageRoot 'Open JGTC Wallet.cmd') -Destination $stage
 Copy-Item -LiteralPath (Join-Path $packageRoot 'Join JGTC Soak.cmd') -Destination $stage
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Show-JgtcSoak.ps1') -Destination $runtime
+Copy-Item -LiteralPath (Join-Path $packageRoot 'Check JGTC Connection.cmd') -Destination $stage
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Start-JgtcObserver.ps1') -Destination $runtime
 foreach ($file in @('package.json', 'package-lock.json')) {
     Copy-Item -LiteralPath (Join-Path $packageRoot $file) -Destination $runtime
 }

@@ -201,6 +201,12 @@ export const MAX_ADDR_PER_MESSAGE = 100;
  *  fee-rate (fee/size) comparisons for eviction don't re-serialize each time. */
 interface MempoolEntry { tx: Transaction; fee: bigint; size: number; }
 
+type HeaderSync =
+  | { phase: "headers"; timer: NodeJS.Timeout }
+  | { phase: "blocks"; remaining: Hash256[]; cursor: Hash256; pending?: Set<Hash256>; timer?: NodeJS.Timeout };
+
+const DEFAULT_PEER_SYNC_TIMEOUT_MS = 60_000;
+
 export class JGCNode extends EventEmitter {
   readonly config: NodeConfig;
   private peers = new Map<string, PeerConnection>();
@@ -233,9 +239,7 @@ export class JGCNode extends EventEmitter {
   private readonly audits = new AuditLifecycle();
   private auditStore?: AuditStore;
   private readonly peerGuard: PeerGuard;
-  private readonly headerSync = new Map<PeerConnection, {
-    remaining: Hash256[]; cursor: Hash256; waitingFor?: Hash256; timer?: NodeJS.Timeout;
-  }>();
+  private readonly headerSync = new Map<PeerConnection, HeaderSync>();
   private readonly peerAuthenticationRequired: boolean;
   private readonly authSessions = new Map<string, { session: AuthSession; timer: ReturnType<typeof setTimeout> }>();
 
@@ -612,16 +616,7 @@ export class JGCNode extends EventEmitter {
       case MT.BLOCK: {
         const block = msg.payload as Block;
         await this.handleBlock(peer, block);
-        const sync = this.headerSync.get(peer);
-        if (sync?.waitingFor && sync.waitingFor === hashBlockHeader(block.header) && this.chain.blocks.has(sync.waitingFor)) {
-          sync.waitingFor = undefined;
-          // Leave room for live blocks, receipts and handshake traffic in each peer window.
-          const windowMs = this.config.peerMessageWindowMs ?? DEFAULT_PEER_GUARD_POLICY.messageWindowMs;
-          sync.timer = setTimeout(() => {
-            void this.requestSyncBatch(peer).catch(() => this.disconnectPeer(peerId));
-          }, Math.ceil(windowMs / 2) + 50);
-          sync.timer.unref();
-        }
+        this.advanceSyncBatch(peer, block);
         break;
       }
 
@@ -744,10 +739,8 @@ export class JGCNode extends EventEmitter {
     await peer.send(this.buildMessage(MT.GETADDR, {}));
 
     // If peer is ahead of us, request headers (headers-first sync).
-    if (peer.info.startHeight > this.chain.tipHeight) {
-      await peer.send(this.buildMessage(MT.GETHEADERS, {
-        fromHashes: [this.chain.tipHash],
-      }));
+    if (peer.info.startHeight > this.chain.tipHeight && !this.headerSync.has(peer)) {
+      await this.requestSyncHeaders(peer, this.chain.tipHash);
     }
   }
 
@@ -1134,32 +1127,79 @@ export class JGCNode extends EventEmitter {
     peer:    PeerConnection,
     payload: { headers: BlockHeader[] },
   ): Promise<void> {
-    if (this.headerSync.has(peer)) return;
+    const sync = this.headerSync.get(peer);
+    if (sync?.phase === "blocks") return;
+    clearTimeout(sync?.timer);
+    this.headerSync.delete(peer);
     const wanted: Hash256[] = [];
     for (const header of payload.headers) {
       const hash = hashBlockHeader(header);
       if (!this.chain.blocks.has(hash)) wanted.push(hash);
     }
     if (wanted.length > 0) {
-      this.headerSync.set(peer, { remaining: wanted, cursor: hashBlockHeader(payload.headers[payload.headers.length - 1]) });
+      this.headerSync.set(peer, {
+        phase: "blocks",
+        remaining: wanted,
+        cursor: hashBlockHeader(payload.headers[payload.headers.length - 1]),
+      });
       await this.requestSyncBatch(peer);
     }
   }
 
+  private syncResponseDeadline(peer: PeerConnection): NodeJS.Timeout {
+    const timer = setTimeout(() => {
+      if (this.headerSync.get(peer)?.timer !== timer) return;
+      console.warn(`[Node] Disconnecting ${peer.info.peerId}: block sync timed out`);
+      this.disconnectPeer(peer.info.peerId);
+    }, this.config.peerSyncTimeoutMs ?? DEFAULT_PEER_SYNC_TIMEOUT_MS);
+    timer.unref();
+    return timer;
+  }
+
+  private async requestSyncHeaders(peer: PeerConnection, cursor: Hash256): Promise<void> {
+    if (this.peers.get(peer.info.peerId) !== peer) return;
+    this.headerSync.set(peer, { phase: "headers", timer: this.syncResponseDeadline(peer) });
+    await peer.send(this.buildMessage(MT.GETHEADERS, { fromHashes: [cursor] }));
+  }
+
+  private advanceSyncBatch(peer: PeerConnection, block: Block): void {
+    const sync = this.headerSync.get(peer);
+    if (sync?.phase !== "blocks" || !sync.pending?.has(hashBlockHeader(block.header))) return;
+
+    const count = sync.pending.size;
+    for (const hash of sync.pending) {
+      if (this.chain.blocks.has(hash)) sync.pending.delete(hash);
+    }
+    if (sync.pending.size === count) return;
+    if (sync.pending.size > 0) {
+      sync.timer?.refresh();
+      return;
+    }
+
+    clearTimeout(sync.timer);
+    sync.pending = undefined;
+    // Leave room for live blocks, receipts and handshake traffic in each peer window.
+    const windowMs = this.config.peerMessageWindowMs ?? DEFAULT_PEER_GUARD_POLICY.messageWindowMs;
+    sync.timer = setTimeout(() => {
+      void this.requestSyncBatch(peer).catch(() => this.disconnectPeer(peer.info.peerId));
+    }, Math.ceil(windowMs / 2) + 50);
+    sync.timer.unref();
+  }
+
   private async requestSyncBatch(peer: PeerConnection): Promise<void> {
     const sync = this.headerSync.get(peer);
-    if (!sync) return;
+    if (sync?.phase !== "blocks") return;
     sync.remaining = sync.remaining.filter(hash => !this.chain.blocks.has(hash));
     if (!sync.remaining.length) {
-      this.headerSync.delete(peer);
       // The peer may hold more history than fits in one HEADERS response.
-      await peer.send(this.buildMessage(MT.GETHEADERS, { fromHashes: [sync.cursor] }));
+      await this.requestSyncHeaders(peer, sync.cursor);
       return;
     }
     const budget = this.config.peerMessagesPerWindow ?? DEFAULT_PEER_GUARD_POLICY.messagesPerWindow;
     const batchSize = Math.max(1, Math.min(48, Math.floor((budget - 5) / 2)));
     const batch = sync.remaining.splice(0, batchSize);
-    sync.waitingFor = batch[batch.length - 1];
+    sync.pending = new Set(batch);
+    sync.timer = this.syncResponseDeadline(peer);
     await peer.send(this.buildMessage(MT.GETDATA, { hashes: batch }));
   }
 
