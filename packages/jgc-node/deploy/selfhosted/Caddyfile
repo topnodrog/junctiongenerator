@@ -11,27 +11,20 @@
 		Referrer-Policy "no-referrer"
 	}
 
-	handle /healthz {
-		respond "ok" 200
+	@private path /status /status/* /metrics /metrics/*
+	@publicRead path /healthz /explorer /balance
+	@peerSocket {
+		method GET
+		header_regexp Connection (?i)(^|,)\s*upgrade\s*(,|$)
+		header_regexp Upgrade (?i)^websocket$
 	}
 
-	handle /explorer {
-		reverse_proxy 127.0.0.1:7778
-	}
-
-	handle /balance {
-		reverse_proxy 127.0.0.1:7778
-	}
-
-	# Explicitly refuse any attempt to reach private operator state.
-	handle /status {
+	# Preserve the route order so a root WebSocket upgrade reaches the node
+	# before the plain HTTP fallback. Private endpoints stay blocked.
+	route {
+		respond @private "Not found" 404
+		reverse_proxy @publicRead 127.0.0.1:7778
+		reverse_proxy @peerSocket 127.0.0.1:19444
 		respond "Not found" 404
 	}
-
-	handle / {
-		respond "Not found" 404
-	}
-
-	# Everything else is the authenticated P2P WebSocket surface.
-	reverse_proxy 127.0.0.1:19444
 }
