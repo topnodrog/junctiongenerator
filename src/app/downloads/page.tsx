@@ -4,8 +4,14 @@ import styles from "./downloads.module.css";
 
 const repository = "https://github.com/topnodrog/junctiongenerator";
 const release = `${repository}/releases`;
-const tag = "jgtc-volunteer-2026-11-22";
-const zip = `${release}/download/${tag}/JGTC-Volunteer-Windows-x64-2026-11-22.zip`;
+const windowsVolunteerRelease = {
+  tag: "jgtc-volunteer-2026-11-22",
+  archiveName: "JGTC-Volunteer-Windows-x64-2026-11-22.zip",
+  archiveSize: "42.5 MiB",
+  releaseDate: "November 22, 2026",
+  sha256: "070877a5f6ab2dff1208dd30305829d254c87813f92f877d98de669ef76804ef",
+};
+const zip = `${release}/download/${windowsVolunteerRelease.tag}/${windowsVolunteerRelease.archiveName}`;
 
 function volunteerConnectionAddress(): string | undefined {
   const address = process.env.NEXT_PUBLIC_JGTC_VOLUNTEER_SEED_URL?.trim();
@@ -43,7 +49,7 @@ export default function DownloadsPage() {
             <h2>JGTC volunteer testnet</h2>
             <p>Run a participant node on your PC. The ZIP includes the wallet, resource controls and a daily pause schedule. Testnet coins have no monetary value.</p>
             <a className="jg-button jg-button-primary" href={zip}>Download for Windows x64 <span aria-hidden="true">↓</span></a>
-            <small>ZIP · 42.5 MiB · November 22, 2026</small>
+            <small>ZIP · {windowsVolunteerRelease.archiveSize} · {windowsVolunteerRelease.releaseDate}</small>
           </div>
           <div className={styles.setup}>
             <h3>Connect to the testnet</h3>
@@ -60,13 +66,15 @@ export default function DownloadsPage() {
               </p>
             )}
             <p>
-              If you only want to check whether a node connects and syncs, you can{" "}
+              For a connection and sync check without a wallet,{" "}
               <a
                 className="jg-text-link"
-                href={`${repository}/blob/${tag}/packages/jgc-node/docs/RUN-A-NODE.md#check-that-it-is-working`}
+                href={`${repository}/blob/${windowsVolunteerRelease.tag}/packages/jgc-node/docs/RUN-A-NODE.md#check-that-it-is-working`}
               >
-                run an observer node without a wallet
-              </a>.
+                run an observer from source
+              </a>{" "}
+              with Node.js and a testnet connection address. Use the Windows ZIP on this page
+              to join as a participant with a wallet.
             </p>
             <h3>Join as a participant</h3>
             <ol>
@@ -81,7 +89,7 @@ export default function DownloadsPage() {
                 is saved elsewhere, use <strong>Browse</strong> to select its encrypted wallet file.
                 Enter the testnet connection address (the <code>wss://</code> URL) in the{" "}
                 <strong>Seed address</strong> field and click <strong>Join testnet</strong>.
-                Keep your wallet recovery words on paper.
+                This field accepts the connection URL only. Keep your wallet recovery words on paper.
               </li>
               <li>
                 In the terminal, unlock your wallet, choose the CPU and memory you want to share,
@@ -92,8 +100,8 @@ export default function DownloadsPage() {
           <details>
             <summary>Verify the download</summary>
             <p>Compare the ZIP’s SHA-256 checksum with this value.</p>
-            <code>070877a5f6ab2dff1208dd30305829d254c87813f92f877d98de669ef76804ef</code>
-            <a className="jg-text-link" href={`${release}/tag/${tag}`}>View release on GitHub ↗</a>
+            <code>{windowsVolunteerRelease.sha256}</code>
+            <a className="jg-text-link" href={`${release}/tag/${windowsVolunteerRelease.tag}`}>View release on GitHub ↗</a>
           </details>
         </section>
         <section className={styles.mainnet}>
