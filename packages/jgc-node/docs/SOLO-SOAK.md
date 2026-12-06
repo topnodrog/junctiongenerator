@@ -1,17 +1,26 @@
 # Solo multi-node soak
 
-`solo-soak` exercises a local five-node WebSocket line using the real JGC node validation and synchronization paths. It mines on node A, verifies that the chain reaches every node, partitions the tail node, mines while it is offline, reconnects it, and verifies catch-up. No external participant, wallet, or public seed is required.
+`solo-soak` runs a local line of JGC nodes connected by loopback WebSockets. The first node admits two simnet contributions per height through the local participant API, builds a candidate from its live chain state and submits it through normal block validation. The rehearsal leaves a half-second pause between production attempts to give the connected nodes time to validate and relay. Elapsed time is measured on the host.
 
-The default is 1,000 simnet blocks. Increase the run to the planned rehearsal ceiling with an explicit bound:
+For a run with at least two nodes and two blocks, all nodes must agree on the split height and hash before the tail connection closes. The producer then advances the connected nodes to the requested tip. The tail must still have zero peers and retain its split hash before reconnecting. The run succeeds when the tail reconnects to its neighbor and all nodes agree on the final height and hash. Catch-up can take multiple sync batches. It fails after 30 seconds without progress or after a total allowance of 30 seconds plus one second per missing block.
+
+From `packages/jgc-node`, run the default 1,000-block, five-node rehearsal:
 
 ```text
+npm run solo-soak
+```
+
+For a shorter partition check, or an attempt at the planned accelerated rehearsal ceiling:
+
+```text
+npm run solo-soak -- --blocks 96 --nodes 5 --output .tmp/solo-soak/96.json
 npm run solo-soak -- --blocks 100000 --nodes 5 --output .tmp/solo-soak/100k.json
 ```
 
-Use smaller runs while iterating:
+The JSON records the elapsed time, split and isolated tip hashes, isolated peer count and final tip of each node. One-node or one-block runs have no partition and report `partition.exercised: false`. A 100,000-block request takes at least about 14 hours at the configured pace. Only a completed run supplies evidence for its requested height.
 
-```text
-npm run solo-soak -- --blocks 20 --nodes 5
-```
+This is an accelerated, single-host simnet rehearsal with simulated work and zero-value transactions. The mainnet soak gate still requires release-specific real-cadence observations, restart and restore drills, reorg evidence and independent hosts. The rehearsal uses no wallet or public seed.
 
-The evidence file is local, content-independent operational evidence. It does **not** prove production Groth16 keys, permissionless proposer enforcement, validator economics, a fork-choice specification, or an independent security review. The script always runs with the simnet verifier and zero-value transactions, and it never deploys or contacts a value-bearing network.
+## Measured default run
+
+On December 6, 2026, five local nodes produced 1,000 simnet blocks in 593.519 seconds. The isolated tail stayed at block 500 with zero peers and retained the split hash `8c5489d551908a0e524992f00abf11d201dda0d844871bb3d586d3703189a510`. After reconnection, all five reported block 1,000 with hash `817729c76822bac7581cf15a6d39ba8070ad3661750eeb3fe3632eef5094eff9`. The operator's saved `.tmp/solo-soak/merged-1000.json` has SHA-256 `c218e2d7d25ed3789a282f305e98dc5bd1246cfe77a7f3eab1129f940ac32983`.
