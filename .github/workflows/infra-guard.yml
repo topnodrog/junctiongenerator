@@ -30,12 +30,25 @@ on:
       - ".github/ISSUE_TEMPLATE/**"
       - ".github/workflows/infra-guard.yml"
   workflow_dispatch:
+    inputs:
+      test_height:
+        description: Optional recent seed checkpoint height for a coordinated observer test
+        type: string
+      test_hash:
+        description: Block hash at the coordinated checkpoint height
+        type: string
+      windows_draft:
+        description: Optional Windows draft release tag to test on a Windows machine
+        type: string
+      zip_sha256:
+        description: SHA-256 of the exact Windows draft ZIP
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: infra-launch-guard
+  group: ${{ github.event_name == 'workflow_dispatch' && inputs.test_height != '' && format('observer-{0}', github.run_id) || 'infra-launch-guard' }}
   cancel-in-progress: false
 
 jobs:
@@ -69,3 +82,61 @@ jobs:
           echo '```' >> "$GITHUB_STEP_SUMMARY"
       - name: Value-bearing mainnet launch remains blocked
         run: node scripts/mainnet-launch.mjs --assert-blocked
+
+  coordinated-observer:
+    if: github.event_name == 'workflow_dispatch' && inputs.test_height != '' && inputs.windows_draft == ''
+    name: Independent volunteer observer
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: packages/jgc-node
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run build
+      - name: Sync to the operator checkpoint, restart offline and reconnect
+        env:
+          JGTC_TEST_SEED: ${{ secrets.JGTC_OBSERVER_TEST_URL }}
+          JGTC_TEST_HEIGHT: ${{ inputs.test_height }}
+          JGTC_TEST_HASH: ${{ inputs.test_hash }}
+        run: bash scripts/check-observer-sync.sh
+
+  windows-release-observer:
+    if: github.event_name == 'workflow_dispatch' && inputs.windows_draft != ''
+    name: Independent Windows ZIP observer
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      # GitHub requires push access to read an unpublished release.
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Fetch the selected draft ZIP
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RC_TAG: ${{ inputs.windows_draft }}
+        run: |
+          if ($env:RC_TAG -notmatch '^jgtc-volunteer-[a-z0-9.-]+$') { throw 'Invalid release tag' }
+          $draft = gh release view $env:RC_TAG --json isDraft --jq .isDraft
+          if ($LASTEXITCODE -or $draft -ne 'true') { throw 'Expected a draft release' }
+          gh release download $env:RC_TAG --pattern '*.zip' --dir "$env:RUNNER_TEMP/candidate"
+      - name: Check the exact ZIP, launch it, restart offline and reconnect
+        shell: pwsh
+        env:
+          JGTC_TEST_SEED: ${{ secrets.JGTC_OBSERVER_TEST_URL }}
+          RC_SHA256: ${{ inputs.zip_sha256 }}
+          TEST_HEIGHT: ${{ inputs.test_height }}
+          TEST_HASH: ${{ inputs.test_hash }}
+        run: |
+          $zips = @(Get-ChildItem -LiteralPath "$env:RUNNER_TEMP/candidate" -File -Filter '*.zip')
+          if ($zips.Count -ne 1) { throw 'Expected exactly one candidate ZIP' }
+          ./packages/jgc-node/scripts/windows/Test-JgtcObserverCandidate.ps1 -Zip $zips[0].FullName -Sha256 $env:RC_SHA256 -Height $env:TEST_HEIGHT -BlockHash $env:TEST_HASH
