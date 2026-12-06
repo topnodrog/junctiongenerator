@@ -4,7 +4,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC1091
 [[ -f "$HERE/.env" ]] && source "$HERE/.env"
-: "${JGC_SEED_HOSTNAME:?}"
+: "${JGC_SEED_HOSTNAME:?}" "${JGC_ADVERTISE_URL:?}"
 BASE="https://${JGC_SEED_HOSTNAME}"
 
 check() {
@@ -12,7 +12,21 @@ check() {
   if "$@" >/dev/null; then echo "PASS  $label"; else echo "FAIL  $label" >&2; return 1; fi
 }
 
+check_websocket_upgrade() {
+  local key status curl_status=0
+  key="$(openssl rand -base64 16)" || return 1
+  # curl may wait for the upgraded connection to close after receiving HTTP 101.
+  status="$(curl --http1.1 --silent --max-time 5 --output /dev/null --write-out '%{http_code}' \
+    --header 'Connection: Upgrade' \
+    --header 'Upgrade: websocket' \
+    --header 'Sec-WebSocket-Version: 13' \
+    --header "Sec-WebSocket-Key: $key" \
+    "https://${JGC_ADVERTISE_URL#wss://}")" || curl_status=$?
+  [[ "$status" == 101 && ("$curl_status" == 0 || "$curl_status" == 28) ]]
+}
+
 check "TLS healthz" curl --fail --silent --show-error "$BASE/healthz"
+check "advertised P2P WebSocket upgrade" check_websocket_upgrade
 check "public explorer" curl --fail --silent --show-error "$BASE/explorer"
 check "private status is not exposed" bash -c "test \"\$(curl --silent --output /dev/null --write-out '%{http_code}' '$BASE/status')\" = 404"
 check "operator port 7777 is not public" bash -c "! curl --silent --max-time 3 http://${JGC_SEED_HOSTNAME}:7777/status"

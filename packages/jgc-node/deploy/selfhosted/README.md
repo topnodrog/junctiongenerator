@@ -21,8 +21,9 @@ organization-wide API token.
 | 7777 | node container → host loopback | never public | private operator `/status` |
 | 7778 | node container → host loopback | never public | narrow public-read listener |
 
-`Caddyfile` explicitly returns `404` for `/status` and `/`. The node itself also
-refuses private routes on a non-loopback bind. Both layers are intentional.
+Caddy accepts WebSocket upgrades at the advertised seed address and forwards
+the public read routes to the node. Plain HTTP requests to `/` and requests to
+private `/status` and `/metrics` paths return `404`.
 
 Minimum recommended topology: three seeds in three failure domains with three
 distinct operators (see `inventory.example.json`). One owner-operated seed is
@@ -32,7 +33,7 @@ fine for a rehearsal; it is **not** decentralization evidence.
 
 | File | Purpose |
 | --- | --- |
-| `compose.seed.yml` | Node + Caddy, loopback-only published ports, `no-new-privileges`, dropped capabilities. |
+| `compose.seed.yml` | Node + Caddy, loopback-only node ports, `no-new-privileges`, and only `NET_BIND_SERVICE` for Caddy. |
 | `Caddyfile` | TLS/WSS edge and explicit route allowlist. |
 | `env.example` | Non-secret configuration template (copy to `.env`, git-ignored). |
 | `install.sh` | Host firewall, permissions and Compose startup. |
@@ -74,7 +75,7 @@ JGC_SEEDS="wss://seed-a.example.net,wss://seed-b.example.org,wss://seed-c.exampl
 ## 4. Verify
 
 ```text
-./verify.sh                      # TLS, health, explorer, /status blocked, CORS, cert expiry
+./verify.sh                      # WSS, health, explorer, /status blocked, CORS, cert expiry
 cp inventory.example.json inventory.json   # replace placeholders with real operators
 node monitor.mjs --inventory inventory.json
 npm run monitor:test             # from packages/jgc-node
