@@ -10,6 +10,7 @@ import { MAINNET_NETWORK, networkGenesisHash } from "./networks.js";
 import {
   evaluateBuiltInProofRegistry,
   evaluateProofRegistryManifest,
+  TRUSTED_KEY_ID,
   type BuiltInRegistryEvaluation,
   type ProofRegistryEvaluation,
 } from "../crypto/proof-registry.js";
@@ -33,7 +34,6 @@ import {
 export const LAUNCH_CONTROL_SCHEMA_VERSION = 1;
 const SHA256 = /^[0-9a-f]{64}$/;
 const COMMIT = /^[0-9a-f]{40}$/;
-const KEY_ID = /^[a-z0-9][a-z0-9._-]{2,63}$/;
 const BASE64_ED25519 = /^[A-Za-z0-9+/]{86}==$/;
 
 export type ReviewerRole = "release-signer" | "independent-reviewer";
@@ -272,7 +272,7 @@ export function evaluateLaunchPolicy(policy: unknown): PolicyEvaluation {
       } catch {
         reasons.push(`trustedKeys[${index}] publicKeyPem is not a valid Ed25519 public key`);
       }
-      if (typeof key.keyId !== "string" || !KEY_ID.test(key.keyId) || keyById.has(key.keyId)) {
+      if (typeof key.keyId !== "string" || !TRUSTED_KEY_ID.test(key.keyId) || keyById.has(key.keyId)) {
         reasons.push(`trustedKeys[${index}] keyId is malformed or duplicated`);
       }
       if (key.role !== "release-signer" && key.role !== "independent-reviewer") {
@@ -280,13 +280,16 @@ export function evaluateLaunchPolicy(policy: unknown): PolicyEvaluation {
       }
       if (fingerprints.has(fingerprint)) reasons.push(`trustedKeys[${index}] reuses a public key`);
       fingerprints.add(fingerprint);
-      if (KEY_ID.test(String(key.keyId ?? "")) && !keyById.has(String(key.keyId))) {
+      if (TRUSTED_KEY_ID.test(String(key.keyId ?? "")) && !keyById.has(String(key.keyId))) {
         keyById.set(String(key.keyId), entry as unknown as TrustedKey);
       }
     }
     if (p.trustedKeys.length < (p.threshold as number)) reasons.push("threshold exceeds the number of trusted keys");
-    if (!p.trustedKeys.some((k) => (k as TrustedKey | null)?.role === "independent-reviewer")) {
+    const reviewerCount = [...keyById.values()].filter((key) => key.role === "independent-reviewer").length;
+    if (!reviewerCount) {
       reasons.push("launch policy has no independent reviewer key");
+    } else if (reviewerCount < (p.minIndependentReviewers as number)) {
+      reasons.push("launch policy requires more independent reviewers than it trusts");
     }
   }
   return { valid: reasons.length === 0, reasons, keyById };
@@ -303,8 +306,11 @@ export function verifyEnvelope(
   policyEval: PolicyEvaluation,
   expectedKind: string,
   minimumSigners = 1,
-  requireIndependent = false,
+  minimumIndependentReviewers: number | boolean = 0,
 ): EnvelopeEvaluation {
+  if (!policyEval.valid) {
+    return { valid: false, reasons: ["signatures require a valid launch policy"], signers: [] };
+  }
   const reasons: string[] = [];
   if (envelope === null || typeof envelope !== "object" || Array.isArray(envelope)) {
     return { valid: false, reasons: ["signed envelope is missing or not an object"], signers: [] };
@@ -358,7 +364,10 @@ export function verifyEnvelope(
   }
   const independents = signers.filter((k) => k.role === "independent-reviewer").length;
   if (signers.length < minimumSigners) reasons.push(`only ${signers.length} valid signatures; ${minimumSigners} required`);
-  if (requireIndependent && independents < 1) reasons.push("no independent reviewer signature");
+  const requiredReviewers = Number(minimumIndependentReviewers);
+  if (independents < requiredReviewers) {
+    reasons.push(`expected ${requiredReviewers} independent reviewer signatures, received ${independents}`);
+  }
   return { valid: reasons.length === 0, reasons, signers };
 }
 
@@ -447,7 +456,7 @@ export function evaluateGateLedger(
       const p = record.payload;
       if (p.status !== "satisfied") gateReasons.push("evidence status is not satisfied");
       if (typeof p.releaseCommit !== "string" || !COMMIT.test(p.releaseCommit)
-          || (releaseCommit && p.releaseCommit !== releaseCommit)) {
+          || p.releaseCommit !== l?.releaseCommit || (releaseCommit !== undefined && p.releaseCommit !== releaseCommit)) {
         gateReasons.push("evidence is not bound to this release commit");
       }
       const expected = [...requirement.requiredArtifacts].sort();
@@ -473,20 +482,26 @@ export function evaluateGateLedger(
       if (JSON.stringify(actualCommands) !== JSON.stringify(expectedCommands)) {
         gateReasons.push("verification commands do not match the gate contract");
       }
+      const envelope = verifyEnvelope(record, policyEval, "jgc-gate-evidence", 1, requirement.requiresIndependentReview);
+      if (!envelope.valid) gateReasons.push(...envelope.reasons);
       if (requirement.requiresIndependentReview) {
         if (!p.externalReview || !SHA256.test(String(p.externalReview.reportSha256 ?? ""))
             || !Array.isArray(p.externalReview.reviewerKeyIds)
             || p.externalReview.reviewerKeyIds.length < 1
             || p.externalReview.findings !== "none-high-or-critical") {
           gateReasons.push("independent review attestation is missing or has unresolved findings");
-        } else if (!policyEval.keyById.size
-            || p.externalReview.reviewerKeyIds.some((id) => policyEval.keyById.get(id)?.role !== "independent-reviewer")) {
-          gateReasons.push("reviewer key ids are not trusted independent reviewers in the launch policy");
+        } else {
+          const namedReviewers = new Set(p.externalReview.reviewerKeyIds);
+          if (namedReviewers.size !== p.externalReview.reviewerKeyIds.length) {
+            gateReasons.push("independent review attestation lists a reviewer more than once");
+          }
+          const signingReviewers = new Set(envelope.signers.filter((key) => key.role === "independent-reviewer")
+            .map((key) => key.keyId));
+          if (p.externalReview.reviewerKeyIds.some((id) => !signingReviewers.has(id))) {
+            gateReasons.push("each named reviewer must provide a valid independent reviewer signature");
+          }
         }
       }
-      const envelope = verifyEnvelope(record, policyEval, "jgc-gate-evidence", 1,
-        requirement.requiresIndependentReview);
-      if (!envelope.valid) gateReasons.push(...envelope.reasons);
     }
     states[gate] = {
       gate,
@@ -547,6 +562,8 @@ export function evaluateLaunchRequest(input: {
   launchRecord: unknown;
   ledger: unknown;
   proofRegistry: unknown;
+  /** SHA-256 independently computed from the release artifact being evaluated. */
+  artifactSha256?: string;
   now?: number;
 }): LaunchEvaluation {
   const now = input.now ?? Date.now();
@@ -559,12 +576,21 @@ export function evaluateLaunchRequest(input: {
   const ledgerEval = evaluateGateLedger(input.ledger, policyEval, payload?.releaseCommit);
   const proofRegistry = evaluateProofRegistryManifest(input.proofRegistry);
   const builtInProofRegistry = evaluateBuiltInProofRegistry(input.proofRegistry);
+  try {
+    assertMainnetLaunchAllowed();
+  } catch (error) {
+    reasons.push(`compiled readiness: ${(error as Error).message}`);
+  }
+  if (builtInProofRegistry.status !== "reviewed") {
+    reasons.push(`compiled proof registry is ${builtInProofRegistry.status}`);
+  }
 
   if (!payload) {
     reasons.push("no signed, release-specific mainnet launch record is configured");
   } else {
+    const policy = input.policy as LaunchPolicy | null;
     const envelope = verifyEnvelope(input.launchRecord, policyEval, "jgc-mainnet-launch-record",
-      Math.max(2, Number((input.policy as LaunchPolicy | null)?.threshold ?? 2)), true);
+      policy?.threshold ?? 2, policy?.minIndependentReviewers ?? 1);
     if (!envelope.valid) reasons.push(...envelope.reasons);
     const signatures = envelope.signers.map((key) => key.keyId);
 
@@ -580,6 +606,11 @@ export function evaluateLaunchRequest(input: {
     if (typeof payload.artifactSha256 !== "string" || !SHA256.test(payload.artifactSha256)) {
       reasons.push("launch record artifactSha256 is malformed");
     }
+    if (typeof input.artifactSha256 !== "string" || !SHA256.test(input.artifactSha256)) {
+      reasons.push("release artifact SHA-256 is missing or malformed");
+    } else if (input.artifactSha256 !== payload.artifactSha256) {
+      reasons.push("release artifact SHA-256 does not match the signed launch record");
+    }
     if (payload.ledgerSha256 !== ledgerEval.ledgerSha256) {
       reasons.push("launch record is not bound to the current gate evidence ledger");
     }
@@ -587,9 +618,6 @@ export function evaluateLaunchRequest(input: {
       reasons.push("launch record is not bound to a reviewed proof registry");
     }
     if (proofRegistry.status !== "reviewed") reasons.push(`proofSystem: ${proofRegistry.reasons.join("; ")}`);
-    if (builtInProofRegistry.status !== "reviewed") {
-      reasons.push("compiled-in proof registry still contains placeholder keys; a release-specific registry is mandatory");
-    }
     const issued = Date.parse(payload.issuedAt ?? "");
     const expires = Date.parse(payload.expiresAt ?? "");
     if (!Number.isFinite(issued) || !Number.isFinite(expires) || issued > now || expires <= now) {

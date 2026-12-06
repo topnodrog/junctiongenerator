@@ -23,6 +23,7 @@ const HEX_64_BYTES = /^0x[0-9a-f]{128}$/; // G1 uncompressed
 const HEX_128_BYTES = /^0x[0-9a-f]{256}$/; // G2 uncompressed
 const SHA256 = /^[0-9a-f]{64}$/;
 const CIRCUIT_ID = /^[A-Z0-9_]{1,64}$/;
+export const TRUSTED_KEY_ID = /^[a-z0-9][a-z0-9._-]{2,63}$/;
 
 export interface ProofRegistryKey {
   readonly circuitId: string;
@@ -143,12 +144,15 @@ export function evaluateProofRegistryManifest(value: unknown): ProofRegistryEval
       || typeof ceremony.transcriptSha256 !== "string" || !SHA256.test(ceremony.transcriptSha256)
       || !Array.isArray(ceremony.participants) || ceremony.participants.length < 2
       || ceremony.participants.some((p) => typeof p !== "string" || !p.trim())
+      || new Set(ceremony.participants.map((p: string) => p.trim().toLowerCase())).size !== ceremony.participants.length
       || !isoDate(ceremony.completedAt)) {
     reasons.push("ceremony transcript, participant list, or completion date is missing");
   }
   if (!review || review.status !== "no-unresolved-high-or-critical"
       || typeof review.reportSha256 !== "string" || !SHA256.test(review.reportSha256)
       || !Array.isArray(review.reviewerKeyIds) || review.reviewerKeyIds.length < 2
+      || review.reviewerKeyIds.some((id) => typeof id !== "string" || !TRUSTED_KEY_ID.test(id))
+      || new Set(review.reviewerKeyIds).size !== review.reviewerKeyIds.length
       || !isoDate(review.reviewedAt)) {
     reasons.push("external cryptographic review attestation is missing or incomplete");
   }
@@ -175,51 +179,45 @@ export function evaluateProofRegistryManifest(value: unknown): ProofRegistryEval
 }
 
 export interface BuiltInRegistryEvaluation {
-  readonly status: "placeholder" | "reviewed";
+  readonly status: "placeholder" | "unreviewed" | "reviewed";
   readonly circuitCount: number;
   readonly reasons: readonly string[];
 }
 
 /**
- * Report whether strict verification has a usable registry. The compiled-in
- * registry contains placeholders, so a release must load a reviewed,
- * release-specific manifest at startup and pass it here. The release bundle's
- * `reproducibleArtifacts` evidence is what proves that loading actually happens.
+ * Inspect the registry used by strict verification. A reviewed release manifest
+ * attests to these keys only when every installed circuit and parameter matches.
  */
 export function evaluateBuiltInProofRegistry(releaseRegistry?: unknown): BuiltInRegistryEvaluation {
   const reasons: string[] = [];
+  const circuitCount = CIRCUIT_REGISTRY.size;
   for (const [index, key] of [...CIRCUIT_REGISTRY.values()].entries()) {
     reasons.push(...validateKey(key, index).map((reason) => `built-in ${key.circuitId}: ${reason}`));
   }
-  if (CIRCUIT_REGISTRY.size === 0) reasons.push("built-in registry is empty");
-  if (releaseRegistry !== undefined && releaseRegistry !== null) {
-    const reviewed = evaluateProofRegistryManifest(releaseRegistry);
-    const keys = (releaseRegistry as { keys?: unknown }).keys;
-    if (reviewed.status === "reviewed") {
-      return {
-        status: "reviewed",
-        circuitCount: Array.isArray(keys) ? keys.length : 0,
-        reasons: ["release-specific reviewed registry is present"],
-      };
-    }
-    return {
-      status: "placeholder",
-      circuitCount: CIRCUIT_REGISTRY.size,
-      reasons: [...reviewed.reasons, ...reasons],
-    };
+  if (!circuitCount) reasons.push("built-in registry is empty");
+  if (reasons.length) return { status: "placeholder", circuitCount, reasons };
+  if (evaluateProofRegistryManifest(releaseRegistry).status !== "reviewed") {
+    return { status: "unreviewed", circuitCount, reasons: ["no reviewed manifest for the installed keys"] };
   }
-  return {
-    status: reasons.length === 0 ? "reviewed" : "placeholder",
-    circuitCount: CIRCUIT_REGISTRY.size,
-    reasons,
-  };
+  const { keys } = releaseRegistry as ProofRegistryManifest;
+  if (keys.length !== circuitCount || keys.some((key) => {
+    const installed = CIRCUIT_REGISTRY.get(key.circuitId);
+    return !installed || canonicalJson(key) !== canonicalJson(installed);
+  })) {
+    return { status: "unreviewed", circuitCount, reasons: ["installed keys differ from the reviewed manifest"] };
+  }
+  return { status: "reviewed", circuitCount, reasons: [] };
 }
 
-/** Fail closed if strict verification is attempted with the built-in registry. */
+/** Require the reviewed manifest and the installed keys it attests to. */
 export function assertReviewedProofRegistry(value: unknown = null): string {
   const result = evaluateProofRegistryManifest(value);
   if (result.status !== "reviewed") {
     throw new Error(`proofSystem gate is blocked: ${result.reasons.join("; ")}`);
+  }
+  const installed = evaluateBuiltInProofRegistry(value);
+  if (installed.status !== "reviewed") {
+    throw new Error(`proofSystem gate is blocked: installed registry is ${installed.status}`);
   }
   return result.registrySha256!;
 }

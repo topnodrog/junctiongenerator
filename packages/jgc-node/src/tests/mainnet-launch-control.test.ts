@@ -37,6 +37,7 @@ function key(keyId: string, role: TrustedKey["role"]): TestKey {
 const releaseA = key("release-a", "release-signer");
 const releaseB = key("release-b", "release-signer");
 const reviewer = key("external-reviewer", "independent-reviewer");
+const secondReviewer = key("second-reviewer", "independent-reviewer");
 const policy: LaunchPolicy = {
   schemaVersion: 1,
   network: MAINNET_NETWORK.chainId,
@@ -95,7 +96,7 @@ function evidenceRecord(gate: MainnetGateKey): SignedEnvelope<GateEvidencePayloa
     } : {}),
   };
   const signer = requirement.requiresIndependentReview ? reviewer : releaseA;
-  return { payload, signatures: [signPayload(payload, signer.privateKeyPem, signer.keyId)] };
+  return signedRecord(payload, [signer]);
 }
 
 function ledger(records = MAINNET_GATE_KEYS.map(evidenceRecord)) {
@@ -128,7 +129,7 @@ function launchPayload(ledgerSha256: string): MainnetLaunchPayload {
   };
 }
 
-function signedLaunchRecord(payload: MainnetLaunchPayload, signers: TestKey[] = [releaseA, reviewer]) {
+function signedRecord<T>(payload: T, signers: TestKey[] = [releaseA, reviewer]) {
   return {
     payload,
     signatures: signers.map((signer) => signPayload(payload, signer.privateKeyPem, signer.keyId)),
@@ -139,8 +140,8 @@ function validRequest() {
   const policyEval = evaluateLaunchPolicy(policy);
   const ledgerValue = ledger();
   const ledgerSha256 = evaluateGateLedger(ledgerValue, policyEval, COMMIT).ledgerSha256;
-  const record = signedLaunchRecord(launchPayload(ledgerSha256));
-  return { policy, launchRecord: record, ledger: ledgerValue, proofRegistry: proofRegistry(), now: NOW };
+  const record = signedRecord(launchPayload(ledgerSha256));
+  return { policy, launchRecord: record, ledger: ledgerValue, proofRegistry: proofRegistry(), artifactSha256: SHA, now: NOW };
 }
 
 describe("gate closure and signed launch control", () => {
@@ -168,14 +169,87 @@ describe("gate closure and signed launch control", () => {
     expect(Object.values(result.gates).every((gate) => !gate.evidenceSatisfied)).toBe(true);
   });
 
-  it("accepts a complete, independently signed, release-bound evidence set", () => {
+  it("accepts signed evidence while the compiled baseline and installed proof keys still block launch", () => {
     const result = evaluateLaunchRequest(validRequest());
-    expect(result.reasons).toEqual([]);
-    expect(result.ready).toBe(true);
-    expect(result.status).toBe("ready");
+    expect(result.reasons).toEqual([
+      expect.stringMatching(/^compiled readiness: mainnet launch is blocked.*proofSystem/),
+      "compiled proof registry is placeholder",
+    ]);
+    expect(result.ready).toBe(false);
+    expect(result.status).toBe("blocked");
     expect(result.signers).toEqual(["release-a", "external-reviewer"]);
     expect(result.proofRegistry.status).toBe("reviewed");
+    expect(result.builtInProofRegistry.status).toBe("placeholder");
+    expect(evaluateGateLedger(ledger(), evaluateLaunchPolicy(policy)).satisfied).toBe(true);
     expect(Object.values(result.gates).every((gate) => gate.evidenceSatisfied)).toBe(true);
+  });
+
+  it("requires the configured number of independent launch signers even when the total threshold is met", () => {
+    const request = validRequest();
+    const twoReviewerPolicy = { ...policy, minIndependentReviewers: 2, trustedKeys: [...policy.trustedKeys, secondReviewer] };
+    const insufficient = evaluateLaunchRequest({ ...request, policy: twoReviewerPolicy });
+    expect(insufficient.ready).toBe(false);
+    expect(insufficient.reasons).toContain("expected 2 independent reviewer signatures, received 1");
+
+    const launchRecord = signedRecord(request.launchRecord.payload, [releaseA, reviewer, secondReviewer]);
+    const satisfied = evaluateLaunchRequest({ ...request, policy: twoReviewerPolicy, launchRecord });
+    expect(satisfied.signers).toEqual([releaseA.keyId, reviewer.keyId, secondReviewer.keyId]);
+    expect(satisfied.reasons).toEqual(evaluateLaunchRequest(request).reasons);
+  });
+
+  it("rejects a policy whose independent quorum exceeds its reviewer pool", () => {
+    const invalid = evaluateLaunchPolicy({ ...policy, minIndependentReviewers: 2 });
+    expect(invalid.valid).toBe(false);
+    expect(invalid.reasons).toContain("launch policy requires more independent reviewers than it trusts");
+    const result = evaluateGateLedger(ledger(), invalid);
+    expect(result.satisfied).toBe(false);
+    expect(Object.values(result.gates).every((gate) => !gate.evidenceSatisfied)).toBe(true);
+  });
+
+  it("counts only named independent reviewers who signed the gate evidence", () => {
+    const trust = evaluateLaunchPolicy({ ...policy, trustedKeys: [...policy.trustedKeys, secondReviewer] });
+    const record = evidenceRecord("governance");
+    const payload = {
+      ...record.payload,
+      externalReview: { ...record.payload.externalReview!, reviewerKeyIds: [reviewer.keyId, secondReviewer.keyId] },
+    };
+    const partial = signedRecord(payload, [reviewer, releaseA]);
+    const rejected = evaluateGateLedger(ledger([partial]), trust).gates.governance;
+    expect(rejected.evidenceSatisfied).toBe(false);
+    expect(rejected.reasons).toContain("each named reviewer must provide a valid independent reviewer signature");
+
+    const complete = signedRecord(payload, [reviewer, secondReviewer]);
+    expect(evaluateGateLedger(ledger([complete]), trust).gates.governance.evidenceSatisfied).toBe(true);
+    const duplicate = signedRecord({
+      ...payload, externalReview: { ...payload.externalReview, reviewerKeyIds: [reviewer.keyId, reviewer.keyId] },
+    }, [reviewer]);
+    expect(evaluateGateLedger(ledger([duplicate]), trust).gates.governance.reasons)
+      .toContain("independent review attestation lists a reviewer more than once");
+  });
+
+  it("checks each signed gate against its ledger commit without a separate launch record", () => {
+    const records = MAINNET_GATE_KEYS.map(evidenceRecord);
+    const trust = evaluateLaunchPolicy(policy);
+    expect(evaluateGateLedger(ledger(records), trust).satisfied).toBe(true);
+    const changed = records.map((record) => record.payload.gate === "governance"
+      ? signedRecord({ ...record.payload, releaseCommit: "c".repeat(40) }, [reviewer]) : record);
+    const result = evaluateGateLedger(ledger(changed), trust);
+    expect(result.satisfied).toBe(false);
+    expect(result.gates.governance.reasons).toContain("evidence is not bound to this release commit");
+    expect(result.gates.proofSystem.evidenceSatisfied).toBe(true);
+  });
+
+  it("binds the signed launch record to the observed release artifact digest", () => {
+    const { artifactSha256, ...request } = validRequest();
+    const missing = evaluateLaunchRequest(request);
+    expect(missing.ready).toBe(false);
+    expect(missing.reasons).toContain("release artifact SHA-256 is missing or malformed");
+    const mismatch = evaluateLaunchRequest({ ...request, artifactSha256: "c".repeat(64) });
+    expect(mismatch.ready).toBe(false);
+    expect(mismatch.reasons).toContain("release artifact SHA-256 does not match the signed launch record");
+    const matching = evaluateLaunchRequest({ ...request, artifactSha256 });
+    expect(missing.reasons).toEqual([...matching.reasons, "release artifact SHA-256 is missing or malformed"]);
+    expect(mismatch.reasons).toEqual([...matching.reasons, "release artifact SHA-256 does not match the signed launch record"]);
   });
 
   it("rejects tampered records, duplicate signers, wrong genesis and stale windows", () => {

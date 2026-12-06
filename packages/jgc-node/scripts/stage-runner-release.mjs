@@ -44,6 +44,8 @@ const paths = [
   "scripts/compose-smoke.mjs",
   "scripts/bitcoin-regtest-smoke.mjs",
   "scripts/ethereum-local-smoke.mjs",
+  "scripts/archive-runner-release.py",
+  "scripts/release-sbom.py",
   "scripts/release-check.mjs",
   "scripts/release-manifest.mjs",
   "scripts/release-manifest.test.mjs",

@@ -17,6 +17,7 @@
     "gates:evidence": "npm run build && node scripts/gate-status.mjs --strict",
     "mainnet:launch": "npm run build && node scripts/mainnet-launch.mjs",
     "mainnet:launch:assert-blocked": "npm run build && node scripts/mainnet-launch.mjs --assert-blocked",
+    "pq:evaluate": "node ../../tools/pq-proof-evaluation/evaluate.mjs",
     "proof:registry": "npm run build && node scripts/proof-registry-check.mjs",
     "infra:guard": "node scripts/infra-guard.mjs",
     "sign:envelope": "npm run build && node scripts/sign-envelope.mjs",
@@ -79,7 +80,7 @@
     "@scure/bip39": "2.4.0",
     "@scure/btc-signer": "2.4.1",
     "ethers": "6.17.0",
-    "ws": "^8.17.0"
+    "ws": "8.23.1"
   },
   "devDependencies": {
     "@jest/globals": "^29.7.0",
@@ -92,19 +93,23 @@
   },
   "overrides": {
     "brace-expansion": "1.1.21",
-    "js-yaml": "3.15.2"
+    "js-yaml": "3.15.2",
+    "ethers": {
+      "ws": "$ws"
+    }
   },
   "jest": {
     "preset": "ts-jest/presets/default-esm",
-    "roots": ["<rootDir>/src"],
     "testEnvironment": "node",
     "setupFilesAfterEnv": [
       "<rootDir>/src/tests/setup.ts"
     ],
     "testPathIgnorePatterns": [
       "/node_modules/",
-      "/dist/",
-      "<rootDir>/\\.tmp/"
+      "/dist/"
+    ],
+    "roots": [
+      "<rootDir>/src"
     ],
     "maxWorkers": 1,
     "workerIdleMemoryLimit": "512MB",

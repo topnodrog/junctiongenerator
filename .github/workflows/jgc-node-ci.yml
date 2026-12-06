@@ -252,3 +252,82 @@ jobs:
       - name: Stop the smoke testnet
         if: always()
         run: docker compose -f compose.testnet.yml -f compose.smoke.yml down -v
+
+  self-hosted-seed-smoke:
+    name: Self-hosted seed ingress
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: packages/jgc-node/deploy/selfhosted
+    env:
+      COMPOSE_PROJECT_NAME: jgc-seed-smoke
+      JGC_SEED_HOSTNAME: 127.0.0.1
+      JGC_ACME_EMAIL: ci@example.invalid
+      JGC_ADVERTISE_URL: wss://127.0.0.1
+      JGC_SEEDS: wss://127.0.0.1:9
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 22
+      - name: Start the production Compose stack on loopback with a local CA
+        run: |
+          {
+            printf '{\n  admin off\n  skip_install_trust\n  auto_https disable_redirects\n}\n'
+            sed 's/tls {\$JGC_ACME_EMAIL}/tls internal\n\tbind 127.0.0.1/' Caddyfile
+            printf '\nhttp://127.0.0.1 {\n  bind 127.0.0.1\n  redir https://127.0.0.1{uri} permanent\n}\n'
+          } > "$RUNNER_TEMP/jgc-seed-smoke.Caddyfile"
+          cat > "$RUNNER_TEMP/jgc-seed-smoke.compose.yml" <<'YAML'
+          services:
+            caddy:
+              volumes:
+                - "${RUNNER_TEMP}/jgc-seed-smoke.Caddyfile:/etc/caddy/Caddyfile:ro"
+          YAML
+          export COMPOSE_FILE="compose.seed.yml:$RUNNER_TEMP/jgc-seed-smoke.compose.yml"
+          echo "COMPOSE_FILE=$COMPOSE_FILE" >> "$GITHUB_ENV"
+          docker compose up -d --build
+      - name: Verify capabilities, WebSocket and private routes
+        run: |
+          set -x
+          export CURL_CA_BUNDLE="$RUNNER_TEMP/jgc-seed-smoke-ca.pem"
+          for attempt in {1..25}; do
+            if docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt "$CURL_CA_BUNDLE" 2>/dev/null &&
+              curl --fail --silent --max-time 2 https://127.0.0.1/healthz >/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          curl --fail --silent --show-error --max-time 4 https://127.0.0.1/healthz | jq -e '.ok == true'
+          test "$(curl --silent --max-time 4 --output /dev/null --write-out '%{http_code}' http://127.0.0.1/)" = 301
+          test "$(docker compose exec -T caddy awk '/^CapEff:/ { print $2 }' /proc/1/status)" = 0000000000000400
+          test "$(docker compose exec -T node awk '/^CapEff:/ { print $2 }' /proc/1/status)" = 0000000000000000
+          NODE_EXTRA_CA_CERTS="$CURL_CA_BUNDLE" node --input-type=module <<'JS'
+          import assert from "node:assert/strict";
+          import { once } from "node:events";
+          const peer = new WebSocket(process.env.JGC_ADVERTISE_URL);
+          peer.binaryType = "arraybuffer";
+          try {
+            const [message] = await once(peer, "message", { signal: AbortSignal.timeout(5000) });
+            const frame = Buffer.from(message.data);
+            assert.equal(frame[5], 1, "the upgraded socket delivers a JGC VERSION frame");
+            assert.equal(JSON.parse(frame.subarray(16)).payload.chainId, "jgtc-testnet-v2");
+          } finally {
+            peer.close();
+          }
+          JS
+          for route in status metrics; do
+            test "$(curl --silent --max-time 4 --output /dev/null --write-out '%{http_code}' "https://127.0.0.1/$route")" = 404
+            test "$(curl --http1.1 --silent --max-time 4 --output /dev/null --write-out '%{http_code}' \
+              --header 'Connection: Upgrade' --header 'Upgrade: websocket' --header 'Sec-WebSocket-Version: 13' \
+              --header 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' "https://127.0.0.1/$route")" = 404
+          done
+      - name: Show seed and ingress logs
+        if: failure()
+        run: docker compose logs --no-color
+      - name: Stop and remove the smoke stack
+        if: always()
+        run: |
+          if [[ -f "$RUNNER_TEMP/jgc-seed-smoke.compose.yml" ]]; then
+            docker compose down -v
+          fi
