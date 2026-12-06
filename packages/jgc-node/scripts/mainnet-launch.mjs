@@ -10,6 +10,8 @@
  * node launcher, neither of which exists in this repository today.
  */
 import { existsSync, readFileSync } from "node:fs";
+import { open } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -37,7 +39,27 @@ const ledger = readJson(resolve(flag("--ledger", resolve(defaultDir, "gate-evide
 const proofRegistry = readJson(resolve(flag("--proof-registry", resolve(defaultDir, "proof-registry.json"))));
 const launchRecord = readJson(resolve(flag("--record", resolve(defaultDir, "mainnet-launch-record.json"))));
 
-const evaluation = control.evaluateLaunchRequest({ policy, launchRecord, ledger, proofRegistry });
+// Read the operator-selected file independently of the path and digest in any evidence.
+const artifactPath = flag("--artifact");
+let artifactSha256;
+let artifactError;
+if (artifactPath) {
+  try {
+    const file = await open(resolve(artifactPath), "r");
+    try {
+      const stat = await file.stat();
+      if (!stat.isFile() || stat.size === 0) throw new Error("expected a nonempty regular file");
+      const hash = createHash("sha256");
+      for await (const chunk of file.createReadStream({ autoClose: false })) hash.update(chunk);
+      artifactSha256 = hash.digest("hex");
+    } finally {
+      await file.close();
+    }
+  } catch (error) {
+    artifactError = `cannot read the supplied release artifact: ${error.message}`;
+  }
+}
+const evaluation = control.evaluateLaunchRequest({ policy, launchRecord, ledger, proofRegistry, artifactSha256 });
 const report = {
   schemaVersion: 1,
   generatedAt: new Date().toISOString(),
@@ -45,7 +67,8 @@ const report = {
   ready: evaluation.ready,
   status: evaluation.status,
   launchAttempted: false,
-  reasons: evaluation.reasons,
+  reasons: artifactError ? [...evaluation.reasons, artifactError] : evaluation.reasons,
+  artifactSha256: artifactSha256 ?? null,
   signers: evaluation.signers,
   unsatisfiedGates: Object.values(evaluation.gates)
     .filter((gate) => !gate.evidenceSatisfied)

@@ -17,6 +17,7 @@
     "gates:evidence": "npm run build && node scripts/gate-status.mjs --strict",
     "mainnet:launch": "npm run build && node scripts/mainnet-launch.mjs",
     "mainnet:launch:assert-blocked": "npm run build && node scripts/mainnet-launch.mjs --assert-blocked",
+    "pq:evaluate": "node ../../tools/pq-proof-evaluation/evaluate.mjs",
     "proof:registry": "npm run build && node scripts/proof-registry-check.mjs",
     "infra:guard": "node scripts/infra-guard.mjs",
     "sign:envelope": "npm run build && node scripts/sign-envelope.mjs",
@@ -97,8 +98,10 @@
     ],
     "testPathIgnorePatterns": [
       "/node_modules/",
-      "/dist/",
-      "<rootDir>/\\.tmp/"
+      "/dist/"
+    ],
+    "roots": [
+      "<rootDir>/src"
     ],
     "maxWorkers": 1,
     "workerIdleMemoryLimit": "512MB",

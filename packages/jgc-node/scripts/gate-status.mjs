@@ -45,7 +45,7 @@ const report = {
   ready: false,
   policy: { valid: policyEval.valid, reasons: policyEval.reasons, trustedKeys: policyEval.keyById.size },
   proofRegistry: { status: registryEval.status, reasons: registryEval.reasons, registrySha256: registryEval.registrySha256 },
-  builtInRegistry: { status: builtIn.status, circuitCount: builtIn.circuitCount },
+  builtInRegistry: { status: builtIn.status, circuitCount: builtIn.circuitCount, reasons: builtIn.reasons.slice(0, 8) },
   ledgerSha256: ledgerEval.ledgerSha256,
   baselineMissingGates: readiness.evaluateMainnetReadiness(readiness.MAINNET_READINESS).missingGates,
   gates: gates.map((gate) => ({

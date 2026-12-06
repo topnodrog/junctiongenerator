@@ -25,7 +25,7 @@ const report = {
   builtInRegistry: { status: builtIn.status, circuitCount: builtIn.circuitCount, reasons: builtIn.reasons.slice(0, 8) },
   reasons: reviewed.reasons,
   registrySha256: reviewed.registrySha256,
-  note: "Placeholder keys can never authorize a value-bearing mainnet; a ceremony and external review are required.",
+  note: "Status describes the supplied manifest. The built-in registry is reviewed only when the installed keys match every reviewed circuit.",
 };
 console.log(JSON.stringify(report, null, 2));
 
