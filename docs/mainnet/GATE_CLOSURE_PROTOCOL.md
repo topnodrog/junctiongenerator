@@ -106,7 +106,7 @@ Rules enforced by `evaluateGateLedger()`:
 - `verificationCommands` must equal the requirement's list exactly.
 - All digests are lowercase 64-hex; every artifact has a non-empty path.
 - `releaseCommit` is a full hash and must equal the ledger's commit and the launch record's commit.
-- Independent-review gates need a valid `externalReview` whose `reviewerKeyIds` are trusted `independent-reviewer` keys, and at least one valid signature from an independent reviewer.
+- Each reviewer listed in a gate's `externalReview.reviewerKeyIds` must be a distinct trusted independent reviewer and sign that gate record. The launch policy's `minIndependentReviewers` sets the separate quorum for the final launch record.
 - The whole payload is signed over canonical sorted JSON; a single changed byte invalidates it.
 
 ### 4.3 Sign and add to the ledger
@@ -132,7 +132,7 @@ A second signer can add a signature with `--append true` (the payload must be ca
 npm run proof:registry -- --check     # exit 0 only when reviewed
 ```
 
-The release binary must load this manifest instead of the built-in `CIRCUIT_REGISTRY`; that is checked as part of `reproducibleArtifacts` evidence.
+The launch check inspects the `CIRCUIT_REGISTRY` used by the strict verifier. Every installed circuit and parameter must match the reviewed release manifest. The proof-registry report shows the supplied manifest and the installed keys separately. The current binary contains placeholder keys.
 
 ## 6. Sign the launch record
 
@@ -168,7 +168,7 @@ sha256sum <release-archive.zip>       # artifactSha256
 }
 ```
 
-Sign with at least `threshold` distinct keys, including an independent reviewer:
+Sign with at least `threshold` distinct keys and the configured number of independent reviewers. This example uses a policy requiring two signers and one independent reviewer.
 
 ```text
 npm run sign:envelope -- --payload ../../mainnet-launch-record-payload.json \
@@ -182,10 +182,12 @@ npm run sign:envelope -- --payload ../../mainnet-launch-record-payload.json \
 Copy the completed envelope to `deploy/selfhosted/mainnet-launch-record.json` only after the reviewed release is published. Then:
 
 ```text
-npm run mainnet:launch
+npm run mainnet:launch -- --artifact <path-to-downloaded-release-archive>
 ```
 
-`ready: true` requires: valid policy, threshold signatures, ≥1 independent signer, unexpired record, exact compiled identity/genesis, ledger/registry/artifact digests, reviewed proof registry, all 12 gates evidence-satisfied, and `assertMainnetLaunchAllowed()` passing with `status: "ready"`.
+The verifier reads the selected archive and compares its SHA-256 with the digest in the signed launch record. A missing, unreadable or different archive blocks approval. The report includes the observed digest so another operator can repeat the check.
+
+Approval also requires a valid policy, both signature quorums, an unexpired record, the exact compiled identity and genesis, matching ledger and reviewed registry digests, signed evidence for all 12 gates and a passing readiness record in the release.
 
 **Even then this tool does not start a network.** Value-bearing activation requires the published runbook and a mainnet node launcher, neither of which exists today.
 

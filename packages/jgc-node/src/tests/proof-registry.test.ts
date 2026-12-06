@@ -6,6 +6,7 @@ import {
   type ProofRegistryManifest,
 } from "../crypto/proof-registry.js";
 import { MAINNET_NETWORK } from "../config/networks.js";
+import { CIRCUIT_REGISTRY } from "../crypto/zkp.js";
 
 const g1 = "0x" + "a1".repeat(64);
 const g2 = "0x" + "b2".repeat(128);
@@ -58,8 +59,30 @@ describe("production proof registry gate", () => {
     expect(result.status).toBe("reviewed");
     expect(result.reasons).toEqual([]);
     expect(result.registrySha256).toMatch(/^[0-9a-f]{64}$/);
-    expect(assertReviewedProofRegistry(manifest)).toBe(result.registrySha256);
-    expect(evaluateBuiltInProofRegistry(manifest).status).toBe("reviewed");
+    expect(() => assertReviewedProofRegistry(manifest)).toThrow("installed registry is placeholder");
+    const installed = evaluateBuiltInProofRegistry(manifest);
+    expect(installed.status).toBe("placeholder");
+    expect(installed.circuitCount).toBe(CIRCUIT_REGISTRY.size);
+  });
+
+  it("attests only to the exact keys and parameters installed for strict verification", () => {
+    const manifest = validManifest();
+    const source = manifest.keys[0]!;
+    const original = new Map(CIRCUIT_REGISTRY);
+    try {
+      CIRCUIT_REGISTRY.clear();
+      const installed = { ...source, ic: [...source.ic] };
+      CIRCUIT_REGISTRY.set(source.circuitId, installed);
+      expect(evaluateBuiltInProofRegistry().status).toBe("unreviewed");
+      expect(evaluateBuiltInProofRegistry(manifest).status).toBe("reviewed");
+      expect(assertReviewedProofRegistry(manifest)).toBe(evaluateProofRegistryManifest(manifest).registrySha256);
+      CIRCUIT_REGISTRY.set(source.circuitId, { ...installed, maxTFLOPSPerProof: installed.maxTFLOPSPerProof + 1 });
+      expect(evaluateBuiltInProofRegistry(manifest).status).toBe("unreviewed");
+      expect(() => assertReviewedProofRegistry(manifest)).toThrow("installed registry is unreviewed");
+    } finally {
+      CIRCUIT_REGISTRY.clear();
+      for (const [id, key] of original) CIRCUIT_REGISTRY.set(id, key);
+    }
   });
 
   it("rejects short placeholder points, wrong network, and missing review", () => {
@@ -90,5 +113,17 @@ describe("production proof registry gate", () => {
     const badIc = structuredClone(validManifest());
     (badIc.keys[0] as unknown as { ic: string[] }).ic = [g1, g1];
     expect(evaluateProofRegistryManifest(badIc).reasons.join(" ")).toMatch(/numPublicInputs \+ 1/);
+  });
+
+  it("requires distinct named ceremony participants and distinct well-formed reviewer key IDs", () => {
+    const manifest = validManifest();
+    for (const participants of [["operator-a", " Operator-A "], ["operator-a", "  "]]) {
+      expect(evaluateProofRegistryManifest({ ...manifest, ceremony: { ...manifest.ceremony, participants } }).status)
+        .toBe("blocked");
+    }
+    for (const reviewerKeyIds of [["review-a", "review-a"], ["review-a", ""], ["review-a", "bad id"]]) {
+      expect(evaluateProofRegistryManifest({ ...manifest, review: { ...manifest.review, reviewerKeyIds } }).status)
+        .toBe("blocked");
+    }
   });
 });

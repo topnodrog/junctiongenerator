@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-11-03T04:46:39.817Z",
+  "generatedAt": "2026-12-06T07:00:35.837Z",
   "network": "jgc-mainnet-v3",
   "ready": false,
   "policy": {
@@ -23,7 +23,17 @@
   },
   "builtInRegistry": {
     "status": "placeholder",
-    "circuitCount": 5
+    "circuitCount": 5,
+    "reasons": [
+      "built-in CIRCUIT_AI_INFERENCE_V1: keys[0].alpha is not a 64-byte G1 point",
+      "built-in CIRCUIT_AI_INFERENCE_V1: keys[0].beta is not a 128-byte G2 point",
+      "built-in CIRCUIT_AI_INFERENCE_V1: keys[0].gamma is not a 128-byte G2 point",
+      "built-in CIRCUIT_AI_INFERENCE_V1: keys[0].delta is not a 128-byte G2 point",
+      "built-in CIRCUIT_AI_INFERENCE_V1: keys[0].ic must contain numPublicInputs + 1 G1 points",
+      "built-in CIRCUIT_AI_TRAINING_V1: keys[1].alpha is not a 64-byte G1 point",
+      "built-in CIRCUIT_AI_TRAINING_V1: keys[1].beta is not a 128-byte G2 point",
+      "built-in CIRCUIT_AI_TRAINING_V1: keys[1].gamma is not a 128-byte G2 point"
+    ]
   },
   "ledgerSha256": "63db4627cc84c1fc050cbcdbe919db8dd665c1efc24668ca446f0ad935b8a9c1",
   "baselineMissingGates": [

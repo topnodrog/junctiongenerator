@@ -255,6 +255,11 @@ export class JGCNode extends EventEmitter {
       if (config.requirePeerAuthentication !== true) {
         throw new Error("mainnet requires authenticated P2P mode");
       }
+      // A release-specific record cannot override the readiness of this binary.
+      assertMainnetLaunchAllowed();
+      if (config.mainnetReadiness === undefined) {
+        throw new Error("mainnet node requires a release-specific readiness record");
+      }
     }
     this.config = config;
     this.genesis = genesisBlock;
