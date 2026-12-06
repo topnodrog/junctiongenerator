@@ -10,14 +10,14 @@
   --glass-border: rgba(255, 255, 255, 0.06);
   --glass-border-hover: rgba(138, 43, 226, 0.25);
   --glass-highlight: rgba(255, 255, 255, 0.03);
-  
+
   /* Vibrant Semantic Accents */
   --color-cyan: #00f2fe;
   --color-blue: #4facfe;
   --color-purple: #9b51e0;
   --color-magenta: #f35588;
   --color-neon-green: #39ff14;
-  
+
   /* Text Hierarchy */
   --text-primary: #ffffff;
   --text-secondary: #9ea4cf;
@@ -26,7 +26,7 @@
   /* Font Families */
   --font-display: var(--font-outfit), -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: var(--font-jetbrains-mono), 'Fira Code', monospace;
-  
+
   /* Glow Effects */
   --glow-cyan: 0 0 20px rgba(0, 242, 254, 0.2);
   --glow-purple: 0 0 25px rgba(155, 81, 224, 0.35);
@@ -57,7 +57,7 @@ body::before {
   left: 0;
   width: 100%;
   height: 100%;
-  background-image: 
+  background-image:
     linear-gradient(rgba(18, 16, 48, 0.08) 1px, transparent 1px),
     linear-gradient(90deg, rgba(18, 16, 48, 0.08) 1px, transparent 1px);
   background-size: 50px 50px;
@@ -1301,3 +1301,5 @@ body::after { display: none; }
 .jg-verification { grid-column: 1 / -1; flex-basis: 100%; width: 100%; min-width: 0; margin: 12px 0; }
 .jg-verification p { font-size: 0.875rem; color: var(--text-secondary); }
 .jg-section-error { padding: 32px; }
+
+.jg-trust-note a { color: #9bdcbe; text-decoration: underline; text-underline-offset: 3px; }

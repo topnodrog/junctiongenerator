@@ -1,3 +1,8 @@
+> **Historical public material (2026-09-05; reviewed 2026-11-03).** Retained
+> for background only; not a current launch, funding or team-status claim.
+> Current public entry point:
+> [`JGC_INDEPENDENT_REVIEW_PROGRAM.md`](JGC_INDEPENDENT_REVIEW_PROGRAM.md).
+
 # Builder and collaboration
 
 Updated 2026-09-05 UTC. Document owner: James Gordon.
@@ -24,5 +29,5 @@ or partner organizations have been verified for publication.
 - Contributors to documentation and accessible onboarding.
 - Grantmakers and sponsors interested in defined, measurable milestones.
 
-Contact: [james_gordon@junctiongenerator.net](mailto:james_gordon@junctiongenerator.net).
+Contact: [jgordon5240@gmail.com](mailto:jgordon5240@gmail.com).
 See [the project brief](JGC_OnePager.md) for current status and limits.

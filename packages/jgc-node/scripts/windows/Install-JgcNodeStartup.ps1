@@ -2,11 +2,29 @@
 param(
   [string]$NodePath,
   [switch]$NoStart,
-  [switch]$AtStartup
+  [switch]$AtStartup,
+  [string[]]$Seeds = @()
 )
 
 $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot "JgcNode.Common.ps1")
+
+if (!$Seeds.Count -and $env:JGC_SEEDS) {
+  $Seeds = @($env:JGC_SEEDS.Split(",") | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+}
+if (!$Seeds.Count -or $Seeds.Count -gt 32) {
+  throw "Supply 1 to 32 operator seed URLs with -Seeds or the comma-separated JGC_SEEDS environment variable."
+}
+$seen = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+$seedArguments = foreach ($seed in $Seeds) {
+  $uri = $null
+  if ($seed -match '[\s"\\]' -or ![Uri]::TryCreate($seed, [UriKind]::Absolute, [ref]$uri) -or
+      $uri.Scheme -ne "wss" -or !$uri.Host -or $uri.UserInfo -or $uri.Query -or $uri.Fragment -or !$seen.Add($seed)) {
+    throw "Supply distinct wss:// seed URLs without credentials, whitespace, query strings or fragments."
+  }
+  "--seed"
+  $seed
+}
 
 $packageRoot = Get-JgcNodePackageRoot
 $node = Get-JgcNodeExecutable -NodePath $NodePath
@@ -47,12 +65,7 @@ if ($existingStatus -and $existingStatus.running) {
 }
 
 $account = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
-$arguments = @(
-  "dist/scripts/testnet-node.js",
-  "--participate",
-  "--seed", "wss://seed-a.junctiongenerator.net",
-  "--seed", "wss://jgc-testnet-seed-b.fly.dev"
-) -join " "
+$arguments = (@("dist/scripts/testnet-node.js", "--participate") + $seedArguments) -join " "
 
 $action = New-ScheduledTaskAction -Execute $node.Path -Argument $arguments -WorkingDirectory $packageRoot
 $activityScript = Join-Path $PSScriptRoot "Show-JgcNodeActivity.ps1"

@@ -4,7 +4,14 @@ Research harness only. This crate is not a node dependency and its proofs have
 no network admission, payment authority or reward value. It evaluates
 `triton-vm = 8.0.0` with its default parameters, pinned by `Cargo.lock`.
 
-From this directory, with Rust 1.96.0 and a native linker installed:
+From `packages/jgc-node`, run `npm run pq:evaluate` for the gate's research
+check. It runs the locked Rust tests, builds the verifier and verifies the saved
+fixture in separate processes. It requires Node.js, Rust 1.96.0 through rustup,
+a native linker and Python 3 (`python` on Windows, `python3` on macOS/Linux).
+CI runs this same command on all three platforms. The quantum security analysis,
+migration design and external review remain outstanding.
+
+For a separate benchmark, from this directory:
 
 ```sh
 cargo +1.96.0 test --release --locked

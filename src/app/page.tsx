@@ -1,7 +1,6 @@
 import VibePlayground from "@/components/VibePlayground";
 import MiningTelemetry from "@/components/MiningTelemetry";
-import AgentConsole from "@/components/AgentConsole";
-import OSCRPCalculator from "@/components/OSCRPCalculator";
+
 import BackTheProject from "@/components/BackTheProject";
 import NewsletterSignup from "@/components/NewsletterSignup";
 import NodeStatusPanel from "@/components/NodeStatusPanel";
@@ -55,8 +54,8 @@ const COMMUNITY_PATHS = [
     tag: "Early operators",
     title: "Join the live testnet",
     body: "Run a participant node, create signed on-chain records, and inspect the pilot as it advances.",
-    href: "/testnet",
-    cta: "Open the explorer",
+    href: "/downloads",
+    cta: "Download the node",
   },
   {
     tag: "Keep it moving",
@@ -89,6 +88,8 @@ export default function Home() {
           <a href="#how-it-works">How it works</a>
           <a href="#status">Progress</a>
           <Link href="/testnet">Testnet</Link>
+          <Link href="/downloads">Downloads</Link>
+
           <Link href="/community">Join</Link>
           <Link href="/blog">Field notes</Link>
           <a href="#hire">Hire James</a>
@@ -110,7 +111,8 @@ export default function Home() {
               <Link href="/community" className="jg-button jg-button-primary">Join the JG Founding Community</Link>
               <a href="#status" className="jg-button jg-button-secondary">See what actually works</a>
             </div>
-            <p className="jg-trust-note">No token sale. No public mainnet claims. The code, limits, and progress are open for inspection.</p>
+            <p className="jg-trust-note">The code, limits, and progress are open for inspection; the public mainnet is not deployed.</p>
+
           </div>
           <div className="jg-system-map" aria-label="Junction Generator network loop">
             <div className="jg-map-label">The useful-compute loop</div>
@@ -192,9 +194,8 @@ export default function Home() {
           </div>
           <div className="section-grid jg-lab-grid">
             <div className="jg-span-two"><SectionBoundary label="Contract template demo"><VibePlayground /></SectionBoundary></div>
-            <div><SectionBoundary label="Mining simulation"><MiningTelemetry /></SectionBoundary></div>
-            <div><SectionBoundary label="Contribution simulation"><OSCRPCalculator /></SectionBoundary></div>
-            <div className="jg-span-two"><SectionBoundary label="Agent simulation"><AgentConsole /></SectionBoundary></div>
+            <div className="jg-span-two"><SectionBoundary label="Mining simulation"><MiningTelemetry /></SectionBoundary></div>
+
           </div>
         </section>
 
@@ -211,8 +212,8 @@ export default function Home() {
           </div>
           <div className="jg-hire-action">
             <p>Tell me what you need. A short description is enough to start.</p>
-            <a href="mailto:james_gordon@junctiongenerator.net?subject=Project%20inquiry%20from%20Junction%20Generator" className="jg-button jg-button-primary">Start a conversation</a>
-            <small>james_gordon@junctiongenerator.net</small>
+            <a href="mailto:jgordon5240@gmail.com?subject=Project%20inquiry%20from%20Junction%20Generator" className="jg-button jg-button-primary">Start a conversation</a>
+            <small>jgordon5240@gmail.com</small>
           </div>
         </section>
       </main>
