@@ -1,7 +1,16 @@
 import { mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AssignedWorkJournal, executeVectorDot, workResultCommitment, workResultSignatureHash, workMinerIdentity } from "../broker/assigned-work.js";
+import {
+  AssignedWorkJournal,
+  executeVectorDot,
+  workBuyerIdentity,
+  workCancelSignatureHash,
+  workJobAuthorizationHash,
+  workResultCommitment,
+  workResultSignatureHash,
+  workMinerIdentity,
+} from "../broker/assigned-work.js";
 import { pqGenerateKeyPair, pqSignHash } from "../crypto/pq-signatures.js";
 import { createHash } from "node:crypto";
 import { ComputeBroker } from "../broker/compute-broker.js";
@@ -149,5 +158,103 @@ describe("assigned useful work", () => {
     expect(broker.completeAssignment(id, {} as ComputeProof)).toBe(false);
     expect(assignments.get(id)!.status).toBe("IN_PROGRESS");
     expect(broker.drainPendingPayments()).toEqual([]);
+  });
+
+  it("enforces buyer-signed remote job authorization and buyer-signed cancellation across restart", () => {
+    const buyer = pqGenerateKeyPair();
+    const intruder = pqGenerateKeyPair();
+    const worker = pqGenerateKeyPair();
+    const buyerId = workBuyerIdentity(buyer.publicKey);
+    expect(buyerId).toMatch(/^buyerkey:[0-9a-f]{64}$/);
+    journal.credit("buyer-credit-1", buyerId, "100");
+
+    const authDigest = workJobAuthorizationHash({
+      network: "test-a",
+      epoch: 7,
+      jobId: "auth-job-1",
+      left: [5, -2],
+      right: [3, 4],
+      buyerPublicKey: buyer.publicKey,
+      amount: "40",
+      expiresAt: 250,
+    });
+    const wrongSig = pqSignHash(intruder.privateKey, authDigest);
+    expect(() => journal.createAuthorizedFunded({
+      jobId: "auth-job-1",
+      epoch: 7,
+      left: [5, -2],
+      right: [3, 4],
+      buyerPublicKey: buyer.publicKey,
+      units: "40",
+      expiresAt: 250,
+      buyerSignature: wrongSig,
+    })).toThrow("buyer authorization signature");
+
+    const validSig = pqSignHash(buyer.privateKey, authDigest);
+    // Reject tampered units against the signed authorization.
+    expect(() => journal.createAuthorizedFunded({
+      jobId: "auth-job-1",
+      epoch: 7,
+      left: [5, -2],
+      right: [3, 4],
+      buyerPublicKey: buyer.publicKey,
+      units: "41",
+      expiresAt: 250,
+      buyerSignature: validSig,
+    })).toThrow("buyer authorization signature");
+
+    journal.createAuthorizedFunded({
+      jobId: "auth-job-1",
+      epoch: 7,
+      left: [5, -2],
+      right: [3, 4],
+      buyerPublicKey: buyer.publicKey,
+      units: "40",
+      expiresAt: 250,
+      buyerSignature: validSig,
+    });
+    expect(journal.balance(buyerId)).toBe(60n);
+
+    // Active worker lease blocks buyer cancellation until deadline expires.
+    journal.leaseToKey("auth-job-1", worker.publicKey, 50);
+    const cancelDigest = workCancelSignatureHash("test-a", "auth-job-1", buyerId, "buyer-timeout");
+    expect(() => journal.cancelAuthorized({
+      jobId: "auth-job-1",
+      buyerPublicKey: buyer.publicKey,
+      buyerSignature: pqSignHash(intruder.privateKey, cancelDigest),
+      reason: "buyer-timeout",
+    })).toThrow("buyer cancellation signature");
+    expect(() => journal.cancelAuthorized({
+      jobId: "auth-job-1",
+      buyerPublicKey: buyer.publicKey,
+      buyerSignature: pqSignHash(buyer.privateKey, cancelDigest),
+      reason: "buyer-timeout",
+    })).toThrow("active");
+
+    now = 150; // lease deadline reached
+    journal.cancelAuthorized({
+      jobId: "auth-job-1",
+      buyerPublicKey: buyer.publicKey,
+      buyerSignature: pqSignHash(buyer.privateKey, cancelDigest),
+      reason: "buyer-timeout",
+    });
+
+    const restarted = new AssignedWorkJournal(directory, "test-a", () => now);
+    expect(restarted.balance(buyerId)).toBe(100n);
+    expect(restarted.get("auth-job-1")?.reservation?.status).toBe("refunded");
+    expect(() => restarted.cancelAuthorized({
+      jobId: "auth-job-1",
+      buyerPublicKey: buyer.publicKey,
+      buyerSignature: pqSignHash(buyer.privateKey, cancelDigest),
+      reason: "buyer-timeout",
+    })).toThrow("refunded");
+
+    // Corrupt buyer signature on disk and recompute checksum -> fail closed on restart.
+    const createPath = join(directory, "00000002.json");
+    const record = JSON.parse(readFileSync(createPath, "utf8"));
+    record.event.buyerSignature = "00".repeat(3309);
+    record.checksum = createHash("sha256").update(JSON.stringify([record.previous, record.event])).digest("hex");
+    writeFileSync(createPath, JSON.stringify(record));
+    expect(() => new AssignedWorkJournal(directory, "test-a", () => now)).toThrow("buyer authorization signature");
   });
 });
