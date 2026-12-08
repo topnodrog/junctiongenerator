@@ -25,6 +25,24 @@ This is the first pinned runner release for the early, valueless
 The release bundle deliberately excludes wallets, participant identities,
 chain data, provider credentials, and local evidence.
 
+## Mode and work distinctions
+
+Do not conflate these three separate node and service paths:
+
+1. **Testnet pilot receipts (`simnet-receipts-v1`)**: `npm run testnet:participate`
+   submits equal-weight, ML-DSA-signed simulation receipts for valueless
+   `jgtc-testnet-v2` epoch settlement. They record participation presence, not
+   cryptographically sound useful-work proofs.
+2. **Historical observer sync (`--seed-only`)**: wallet-free back-checker mode
+   that downloads headers and blocks from genesis, verifies consensus links and
+   checkpoints across offline restarts, and never creates a wallet or submits
+   compute receipts.
+3. **Paid / funded useful-work settlement (`AssignedWorkJournal` + `FundedSettlementLedger`)**:
+   buyer-signed job authorization, worker-signed bounded execution, and
+   consensus-anchored UTXO settlement, cancellation, restart, and reorg
+   tracking. Value-bearing paid mainnet work remains blocked behind the open
+   `usefulServices` and `proofSystem` mainnet gates.
+
 ## Verify and run
 
 Download `jgc-node-v0.1.0.zip` and `SHA256SUMS.txt` from the release. Verify the

@@ -2,8 +2,31 @@ import { mkdtempSync, readdirSync, readFileSync, writeFileSync, rmSync } from "n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
-import { AssignedWorkJournal, workMinerIdentity, workResultCommitment, workResultSignatureHash, type WorkJob } from "../broker/assigned-work.js";
-import { pqGenerateKeyPair, pqSignHash } from "../crypto/pq-signatures.js";
+import {
+  AssignedWorkJournal,
+  executeVectorDot,
+  workBuyerIdentity,
+  workCancelSignatureHash,
+  workJobAuthorizationHash,
+  workMinerIdentity,
+  workResultCommitment,
+  workResultSignatureHash,
+  type WorkJob,
+} from "../broker/assigned-work.js";
+import {
+  buildJobSettlementAnchorScript,
+  FundedSettlementLedger,
+} from "../broker/funded-settlement.js";
+import { createNetworkGenesis, TESTNET_NETWORK } from "../config/networks.js";
+import { BASE_UNITS_PER_JGC } from "../consensus/emission.js";
+import { txid, txSigHash } from "../consensus/utxo.js";
+import { pqGenerateKeyPair, pqScriptPubKey, pqScriptSig, pqSignHash } from "../crypto/pq-signatures.js";
+import { loadOrCreateTestnetParticipantIdentity, TestnetParticipant } from "../miner/testnet-participant.js";
+import { DesignatedBlockProducer } from "../network/designated-producer.js";
+import { JGCNode } from "../network/node.js";
+import { dialPeer, startP2PServer } from "../network/transport.js";
+import { BlockProducer, DEFAULT_MINERS, makeContribution, makeGenesisBlock, makePeer } from "../sim/harness.js";
+import type { Block, NodeConfig, Transaction } from "../types/index.js";
 
 describe("funded assigned-work rehearsal", () => {
   let directory: string;
@@ -130,5 +153,335 @@ describe("funded assigned-work rehearsal", () => {
     record.checksum = createHash("sha256").update(JSON.stringify([record.previous, record.event])).digest("hex");
     writeFileSync(path, JSON.stringify(record));
     expect(() => restart()).toThrow("Insufficient");
+  });
+});
+
+describe("useful compute P2P receipt and consensus settlement lifecycle", () => {
+  const J = (n: bigint): bigint => n * BASE_UNITS_PER_JGC;
+  const buyerKey = pqGenerateKeyPair("a1".repeat(32));
+  const workerKey = pqGenerateKeyPair("b2".repeat(32));
+  let tempRoot: string;
+
+  const fundedGenesis = (pub: string): Block => {
+    const g = makeGenesisBlock();
+    g.transactions = [
+      { version: 1, inputs: [], outputs: [{ value: 0n, scriptPubKey: "6a" }], locktime: 0 },
+      {
+        version: 1,
+        inputs: [{ prevOut: { txid: "00".repeat(32), vout: 0 }, scriptSig: "00", sequence: 0xffffffff }],
+        outputs: [{ value: J(10n), scriptPubKey: pqScriptPubKey(pub) }],
+        locktime: 0,
+      },
+    ];
+    return g;
+  };
+
+  beforeEach(() => {
+    tempRoot = mkdtempSync(join(tmpdir(), "jgc-settlement-"));
+  });
+
+  afterEach(() => {
+    rmSync(tempRoot, { recursive: true, force: true });
+  });
+
+  it("delivers an independent participant receipt over WebSocket P2P and produces a new testnet block", async () => {
+    const genesis = createNetworkGenesis(TESTNET_NETWORK);
+    const baseCfg = {
+      listenPort: 0,
+      rpcPort: 0,
+      networkMagic: TESTNET_NETWORK.networkMagic,
+      maxPeers: 8,
+      enableBroker: false,
+      junctionGeneratorMode: false,
+      chainId: TESTNET_NETWORK.chainId,
+      consensusVersion: TESTNET_NETWORK.consensusVersion,
+      proofMode: TESTNET_NETWORK.proofMode,
+      requireNetworkIdentity: true,
+    } satisfies NodeConfig;
+
+    const producerNode = new JGCNode(baseCfg, genesis);
+    const participantNode = new JGCNode(baseCfg, genesis);
+    const producer = new DesignatedBlockProducer(producerNode, 60);
+    const identity = loadOrCreateTestnetParticipantIdentity(join(tempRoot, "participant-identity.json"));
+    const participant = new TestnetParticipant(participantNode, identity);
+    const server = await startP2PServer(producerNode, 0, "127.0.0.1");
+
+    try {
+      const peer = await dialPeer(participantNode, `ws://127.0.0.1:${server.port}`);
+      const handshakeDeadline = Date.now() + 5000;
+      while ((producerNode.peerCount() < 1 || participantNode.peerCount() < 1) && Date.now() < handshakeDeadline) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      expect(producerNode.peerCount()).toBe(1);
+      expect(peer.info.address).toContain("127.0.0.1");
+
+      // Participant performs deterministic bounded work and broadcasts a signed pilot receipt.
+      expect(executeVectorDot([12, -5], [4, 6])).toBe("18");
+      await participant.tick();
+
+      const receiptDeadline = Date.now() + 5000;
+      while (producerNode.getChainInfo().pendingProofs < 1 && Date.now() < receiptDeadline) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      expect(producerNode.getPendingProofs()).toHaveLength(1);
+      expect(producerNode.getPendingProofs()[0]?.minerAddress).toBe(identity.address);
+
+      // Producer assembles and validates a new testnet block including that receipt.
+      const produced = await producer.tickNow();
+      expect(produced).not.toBeNull();
+      expect(produced?.header.height).toBe(1);
+      expect(producerNode.getChainInfo().tipHeight).toBe(1);
+
+      const syncDeadline = Date.now() + 5000;
+      while (participantNode.getChainInfo().tipHeight < 1 && Date.now() < syncDeadline) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      expect(participantNode.getChainInfo().tipHeight).toBe(1);
+      expect(participantNode.getChainInfo().tipHash).toBe(producerNode.getChainInfo().tipHash);
+      expect(participantNode.getBlockAtHeight(1)?.computeProofs.map((c) => c.minerAddress)).toContain(identity.address);
+    } finally {
+      await server.close();
+    }
+  }, 20000);
+
+  it("traces buyer authorization, consensus settlement, restart persistence, and cancellation", async () => {
+    const genesis = fundedGenesis(buyerKey.publicKey);
+    const nodeDir = join(tempRoot, "node");
+    const workDir = join(tempRoot, "work");
+    const settlementDir = join(tempRoot, "settlement");
+    let now = 1000;
+
+    const nodeCfg: NodeConfig = {
+      listenPort: 0,
+      rpcPort: 0,
+      networkMagic: 0xD9B4BEF9,
+      maxPeers: 8,
+      enableBroker: false,
+      junctionGeneratorMode: false,
+      dataDir: nodeDir,
+    };
+
+    const node = new JGCNode(nodeCfg, genesis);
+    node.connectPeer(makePeer("miner", "inproc").conn);
+    const producer = new BlockProducer(genesis);
+
+    const work = new AssignedWorkJournal(workDir, "jgc-settlement-test", () => now);
+    const ledger = new FundedSettlementLedger(settlementDir, "jgc-settlement-test", work);
+    const buyerId = workBuyerIdentity(buyerKey.publicKey);
+    work.credit("buyer-funding-1", buyerId, "100");
+
+    // 1. Buyer-signed authorization for job-1.
+    const jobAuth = workJobAuthorizationHash({
+      network: "jgc-settlement-test",
+      epoch: 1,
+      jobId: "job-1",
+      left: [10, -4],
+      right: [3, 5],
+      buyerPublicKey: buyerKey.publicKey,
+      amount: "60",
+      expiresAt: 1500,
+    });
+    work.createAuthorizedFunded({
+      jobId: "job-1",
+      epoch: 1,
+      left: [10, -4],
+      right: [3, 5],
+      buyerPublicKey: buyerKey.publicKey,
+      units: "60",
+      expiresAt: 1500,
+      buyerSignature: pqSignHash(buyerKey.privateKey, jobAuth),
+    });
+
+    // 2. Worker dispatch, execution, and signed completion.
+    const leased = work.leaseToKey("job-1", workerKey.publicKey, 120);
+    const output = executeVectorDot(leased.left, leased.right);
+    expect(output).toBe("10");
+    const commitment = workResultCommitment(leased, output);
+    const workerSig = pqSignHash(workerKey.privateKey, workResultSignatureHash(leased, output));
+    const completed = work.completeSigned("job-1", workerKey.publicKey, leased.lease!.leaseId, output, commitment, workerSig);
+    expect(completed.reservation?.status).toBe("paid");
+
+    // 3. Consensus UTXO settlement transaction with job/result OP_RETURN anchor.
+    const fundingTxid = txid(genesis.transactions[1]!);
+    const workerScript = pqScriptPubKey(workerKey.publicKey);
+    const buyerScript = pqScriptPubKey(buyerKey.publicKey);
+    const anchorScript = buildJobSettlementAnchorScript("jgc-settlement-test", "job-1", commitment);
+
+    const wrongSettlement: Transaction = {
+      version: 1,
+      inputs: [{ prevOut: { txid: fundingTxid, vout: 0 }, scriptSig: "", sequence: 0xffffffff }],
+      outputs: [
+        { value: J(6n), scriptPubKey: workerScript },
+        { value: J(3n), scriptPubKey: buyerScript },
+      ],
+      locktime: 0,
+    };
+    wrongSettlement.inputs[0]!.scriptSig = pqScriptSig(pqSignHash(buyerKey.privateKey, txSigHash(wrongSettlement)), buyerKey.publicKey);
+    expect(() => ledger.submitSettlement({
+      jobId: "job-1",
+      workerScriptPubKey: workerScript,
+      minPayoutSatoshis: J(6n),
+      tx: wrongSettlement,
+      node,
+    })).toThrow("OP_RETURN anchor");
+
+    const settlementTx: Transaction = {
+      version: 1,
+      inputs: [{ prevOut: { txid: fundingTxid, vout: 0 }, scriptSig: "", sequence: 0xffffffff }],
+      outputs: [
+        { value: J(6n), scriptPubKey: workerScript },
+        { value: J(3n), scriptPubKey: buyerScript },
+        { value: 0n, scriptPubKey: anchorScript },
+      ],
+      locktime: 0,
+    };
+    settlementTx.inputs[0]!.scriptSig = pqScriptSig(pqSignHash(buyerKey.privateKey, txSigHash(settlementTx)), buyerKey.publicKey);
+
+    const submitted = ledger.submitSettlement({
+      jobId: "job-1",
+      workerScriptPubKey: workerScript,
+      minPayoutSatoshis: J(6n),
+      tx: settlementTx,
+      node,
+    });
+    expect(submitted.status).toBe("submitted");
+    expect(submitted.txid).toBe(txid(settlementTx));
+
+    // Confirm settlement in block 1.
+    const contribs = DEFAULT_MINERS.map((m) => makeContribution(m, 1));
+    const block1 = producer.produceBlock(contribs, [settlementTx]);
+    producer.confirmBlock(block1);
+    await node.processMessage("miner", {
+      type: "BLOCK" as never,
+      payload: block1,
+      timestamp: now,
+      senderPublicKey: "",
+      signature: "",
+    });
+    expect(node.getChainInfo().tipHeight).toBe(1);
+
+    ledger.reconcile(node);
+    const confirmed = ledger.get("job-1")!;
+    expect(confirmed.status).toBe("confirmed");
+    expect(confirmed.confirmedHeight).toBe(1);
+    expect(node.getUTXOSet().get(txid(settlementTx), 0)?.value).toBe(J(6n));
+
+    // 4. Restart node + work journal + settlement ledger and verify idempotency.
+    const restartedNode = new JGCNode(nodeCfg, genesis);
+    const restartedWork = new AssignedWorkJournal(workDir, "jgc-settlement-test", () => now);
+    const restartedLedger = new FundedSettlementLedger(settlementDir, "jgc-settlement-test", restartedWork);
+    restartedLedger.reconcile(restartedNode);
+    expect(restartedLedger.get("job-1")?.status).toBe("confirmed");
+    expect(() => restartedLedger.submitSettlement({
+      jobId: "job-1",
+      workerScriptPubKey: workerScript,
+      minPayoutSatoshis: J(6n),
+      tx: settlementTx,
+      node: restartedNode,
+    })).toThrow("already exists");
+
+    // 5. Buyer-authorized cancellation/refund on a second job after lease timeout.
+    const cancelJobAuth = workJobAuthorizationHash({
+      network: "jgc-settlement-test",
+      epoch: 1,
+      jobId: "job-cancel",
+      left: [1, 2],
+      right: [3, 4],
+      buyerPublicKey: buyerKey.publicKey,
+      amount: "20",
+      expiresAt: 1500,
+    });
+    restartedWork.createAuthorizedFunded({
+      jobId: "job-cancel",
+      epoch: 1,
+      left: [1, 2],
+      right: [3, 4],
+      buyerPublicKey: buyerKey.publicKey,
+      units: "20",
+      expiresAt: 1500,
+      buyerSignature: pqSignHash(buyerKey.privateKey, cancelJobAuth),
+    });
+    restartedWork.leaseToKey("job-cancel", workerKey.publicKey, 30);
+    const cancelSig = pqSignHash(
+      buyerKey.privateKey,
+      workCancelSignatureHash("jgc-settlement-test", "job-cancel", buyerId, "expired-lease"),
+    );
+    expect(() => restartedLedger.cancelAuthorizedJob({
+      jobId: "job-cancel",
+      buyerPublicKey: buyerKey.publicKey,
+      buyerSignature: cancelSig,
+      reason: "expired-lease",
+    })).toThrow("active");
+
+    now = 1030;
+    const cancelled = restartedLedger.cancelAuthorizedJob({
+      jobId: "job-cancel",
+      buyerPublicKey: buyerKey.publicKey,
+      buyerSignature: cancelSig,
+      reason: "expired-lease",
+    });
+    expect(cancelled.status).toBe("cancelled_refunded");
+    expect(restartedWork.balance(buyerId)).toBe(40n);
+    expect(() => restartedLedger.submitSettlement({
+      jobId: "job-cancel",
+      workerScriptPubKey: workerScript,
+      minPayoutSatoshis: J(1n),
+      tx: settlementTx,
+      node: restartedNode,
+    })).toThrow("already exists");
+
+    // 6. Reject insufficient worker payout or wrong network, and fail closed on torn settlement journal.
+    const smallTx: Transaction = {
+      version: 1,
+      inputs: [{ prevOut: { txid: fundingTxid, vout: 0 }, scriptSig: "", sequence: 0xffffffff }],
+      outputs: [
+        { value: J(5n), scriptPubKey: workerScript },
+        { value: 0n, scriptPubKey: anchorScript },
+      ],
+      locktime: 0,
+    };
+    smallTx.inputs[0]!.scriptSig = pqScriptSig(pqSignHash(buyerKey.privateKey, txSigHash(smallTx)), buyerKey.publicKey);
+    const otherJobAuth = workJobAuthorizationHash({
+      network: "jgc-settlement-test",
+      epoch: 1,
+      jobId: "job-small",
+      left: [2, 3],
+      right: [4, 5],
+      buyerPublicKey: buyerKey.publicKey,
+      amount: "10",
+      expiresAt: 1500,
+    });
+    restartedWork.createAuthorizedFunded({
+      jobId: "job-small",
+      epoch: 1,
+      left: [2, 3],
+      right: [4, 5],
+      buyerPublicKey: buyerKey.publicKey,
+      units: "10",
+      expiresAt: 1500,
+      buyerSignature: pqSignHash(buyerKey.privateKey, otherJobAuth),
+    });
+    const smallLease = restartedWork.leaseToKey("job-small", workerKey.publicKey, 60);
+    const smallOut = executeVectorDot(smallLease.left, smallLease.right);
+    const smallCommit = workResultCommitment(smallLease, smallOut);
+    restartedWork.completeSigned(
+      "job-small",
+      workerKey.publicKey,
+      smallLease.lease!.leaseId,
+      smallOut,
+      smallCommit,
+      pqSignHash(workerKey.privateKey, workResultSignatureHash(smallLease, smallOut)),
+    );
+    expect(() => restartedLedger.submitSettlement({
+      jobId: "job-small",
+      workerScriptPubKey: workerScript,
+      minPayoutSatoshis: J(6n),
+      tx: smallTx,
+      node: restartedNode,
+    })).toThrow("expected amount");
+
+    expect(() => new FundedSettlementLedger(settlementDir, "other-network", restartedWork)).toThrow("Corrupt");
+    writeFileSync(join(settlementDir, "00000003.json"), '{"previous":');
+    expect(() => new FundedSettlementLedger(settlementDir, "jgc-settlement-test", restartedWork)).toThrow();
   });
 });
