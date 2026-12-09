@@ -15,7 +15,7 @@ import { JGCNode } from "../network/node.js";
 import { loadVerifierWasm } from "../crypto/zkp.js";
 import { setQuantumVerifierMode } from "../crypto/pq.js";
 import { startP2PServer, connectToPeers, type P2PServer, type PeerLinks } from "../network/transport.js";
-import { makeGenesisBlock, makePeer, BlockProducer, mineBlocks } from "../sim/harness.js";
+import { makeGenesisBlock, makeContribution, DEFAULT_MINERS } from "../sim/harness.js";
 
 const DEFAULT_NODES = 5;
 const DEFAULT_BLOCKS = 1000;
@@ -53,6 +53,40 @@ async function waitFor(condition: () => boolean, timeoutMs = 30_000): Promise<bo
   return condition();
 }
 
+// Keep live relay and validation responsive while running faster than network cadence.
+const PRODUCTION_INTERVAL_MS = 500;
+const STALL_TIMEOUT_MS = 30_000;
+
+async function produceUntil(node: JGCNode, targetHeight: number): Promise<void> {
+  for (let height = node.getChainInfo().tipHeight + 1; height <= targetHeight; height++) {
+    await sleep(PRODUCTION_INTERVAL_MS);
+    for (const miner of DEFAULT_MINERS) {
+      const admission = await node.broadcastComputeProof(makeContribution(miner, height));
+      if (!admission.ok) throw new Error(`simnet contribution at height ${height}: ${admission.error}`);
+    }
+    const accepted = await node.submitBlock(node.buildBlockCandidate());
+    if (!accepted.ok) throw new Error(`local block at height ${height}: ${accepted.error}`);
+  }
+}
+
+async function confirmTips(nodes: JGCNode[], targetHeight: number, targetHash: string): Promise<void> {
+  let lowestHeight = Math.min(...nodes.map(node => node.getChainInfo().tipHeight));
+  // Larger gaps can take many normal sync batches. Bound both stalled and advancing runs.
+  const deadline = performance.now() + STALL_TIMEOUT_MS + (targetHeight - lowestHeight) * 1000;
+  let lastAdvance = performance.now();
+  while (performance.now() < deadline && performance.now() - lastAdvance < STALL_TIMEOUT_MS) {
+    const tips = nodes.map(node => node.getChainInfo());
+    if (tips.every(tip => tip.tipHeight === targetHeight && tip.tipHash === targetHash)) return;
+    const minimum = Math.min(...tips.map(tip => tip.tipHeight));
+    if (minimum > lowestHeight) {
+      lowestHeight = minimum;
+      lastAdvance = performance.now();
+    }
+    await sleep(50);
+  }
+  throw new Error(`nodes did not converge on ${targetHeight} / ${targetHash}; observed heights ${nodes.map(node => node.getChainInfo().tipHeight).join(", ")}`);
+}
+
 function config(port: number): NodeConfig {
   return {
     listenPort: port,
@@ -82,42 +116,39 @@ async function main(): Promise<void> {
     for (let index = 1; index < nodes.length; index++) {
       links.push(connectToPeers(nodes[index]!, [url(basePort + index - 1)], { retryMs: 250 }));
     }
-    await sleep(500);
+    const connected = await waitFor(() => nodes.every((node, index) =>
+      node.peerCount() === Number(index > 0) + Number(index + 1 < nodeCount),
+    ));
+    if (!connected) throw new Error("the local WebSocket line did not connect");
 
-    const miner = makePeer("solo-soak-miner", "inproc");
-    nodes[0]!.connectPeer(miner.conn);
-    const producer = new BlockProducer(genesis);
-    const firstSegment = Math.max(1, Math.floor(blockCount / 2));
-    await mineBlocks(nodes[0]!, miner.conn.info.peerId, producer, firstSegment);
-    const firstTip = nodes[0]!.getChainInfo().tipHash;
-    const firstSegmentSynced = await waitFor(() => nodes.every(node => {
-      const info = node.getChainInfo();
-      return info.tipHeight === firstSegment && info.tipHash === firstTip;
-    }));
+    const producer = nodes[0]!;
+    const partitioned = blockCount > 1 && links.length > 0;
+    const firstSegment = partitioned ? Math.floor(blockCount / 2) : blockCount;
+    await produceUntil(producer, firstSegment);
+    const firstTip = producer.getChainInfo().tipHash;
+    await confirmTips(nodes, firstSegment, firstTip);
 
     let partitionedNodeHeight = firstSegment;
-    let reconnectSynced = true;
-    let partitioned = false;
-    if (blockCount > firstSegment && links.length > 0) {
-      const tailLink = links.at(-1)!;
+    let partitionedTipHash = firstTip;
+    let isolatedPeerCount: number | null = null;
+    if (partitioned) {
       const tailNode = nodes.at(-1)!;
-      tailLink.close();
-      partitioned = true;
-      await mineBlocks(nodes[0]!, miner.conn.info.peerId, producer, blockCount - firstSegment);
-      const connectedTip = nodes[0]!.getChainInfo().tipHash;
-      const connectedNodesSynced = await waitFor(() => nodes.slice(0, -1).every(node => {
-        const info = node.getChainInfo();
-        return info.tipHeight === blockCount && info.tipHash === connectedTip;
-      }));
-      partitionedNodeHeight = tailNode.getChainInfo().tipHeight;
-      if (!connectedNodesSynced || partitionedNodeHeight >= blockCount) {
-        throw new Error("partition did not isolate the tail node");
+      links.at(-1)!.close();
+      if (!await waitFor(() => tailNode.peerCount() === 0)) throw new Error("tail did not disconnect");
+
+      await produceUntil(producer, blockCount);
+      const connectedTip = producer.getChainInfo().tipHash;
+      await confirmTips(nodes.slice(0, -1), blockCount, connectedTip);
+      const isolated = tailNode.getChainInfo();
+      partitionedNodeHeight = isolated.tipHeight;
+      partitionedTipHash = isolated.tipHash;
+      isolatedPeerCount = isolated.peerCount;
+      if (isolated.peerCount !== 0 || isolated.tipHeight !== firstSegment || isolated.tipHash !== firstTip) {
+        throw new Error("isolated tail did not retain the split checkpoint");
       }
       links[links.length - 1] = connectToPeers(tailNode, [url(basePort + nodeCount - 2)], { retryMs: 250 });
-      reconnectSynced = await waitFor(() => {
-        const info = tailNode.getChainInfo();
-        return info.tipHeight === blockCount && info.tipHash === connectedTip;
-      });
+      await confirmTips(nodes, blockCount, connectedTip);
+      if (tailNode.peerCount() !== 1) throw new Error("tail did not reconnect to its neighbor");
     }
 
     const finalTips = nodes.map(node => node.getChainInfo());
@@ -131,13 +162,17 @@ async function main(): Promise<void> {
       elapsedMs: Date.now() - startedMs,
       nodes: nodeCount,
       blocksRequested: blockCount,
-      blocksProduced: blockCount,
+      blocksProduced: producer.getChainInfo().tipHeight,
       topology: "line",
       partition: {
         exercised: partitioned,
         isolatedNodeHeight: partitionedNodeHeight,
-        firstSegmentSynced,
-        reconnectSynced,
+        splitHeight: firstSegment,
+        splitHash: firstTip,
+        isolatedTipHash: partitionedTipHash,
+        isolatedPeerCount,
+        firstSegmentSynced: true,
+        reconnectSynced: partitioned && allNodesAgree,
       },
       allNodesAgree,
       finalTips,
@@ -147,7 +182,7 @@ async function main(): Promise<void> {
     writeFileSync(outputPath, `${JSON.stringify(evidence, null, 2)}\n`, "utf8");
     console.log(`[SoloSoak] ${allNodesAgree ? "PASS" : "FAIL"}: ${nodeCount} nodes, ${blockCount} blocks`);
     console.log(`[SoloSoak] Wrote evidence to ${outputPath}`);
-    if (!allNodesAgree || !firstSegmentSynced || !reconnectSynced) process.exitCode = 1;
+    if (!allNodesAgree) process.exitCode = 1;
   } finally {
     for (const link of links) link.close();
     for (const server of servers) await server.close();

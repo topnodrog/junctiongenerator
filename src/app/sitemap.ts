@@ -25,16 +25,16 @@ export default function sitemap(): MetadataRoute.Sitemap {
       priority: 0.8,
     },
     {
-      url: `${SITE}/community`,
+      url: `${SITE}/review`,
       lastModified: new Date(),
       changeFrequency: "weekly",
       priority: 0.9,
     },
     {
-      url: `${SITE}/jgt-faucet`,
+      url: `${SITE}/community`,
       lastModified: new Date(),
-      changeFrequency: "daily",
-      priority: 0.7,
+      changeFrequency: "weekly",
+      priority: 0.9,
     },
     {
       url: `${SITE}/whitepaper`,
@@ -43,5 +43,6 @@ export default function sitemap(): MetadataRoute.Sitemap {
       priority: 0.8,
     },
     ...posts,
+    { url: `${SITE}/downloads`, changeFrequency: "monthly", priority: 0.9 },
   ];
 }

@@ -13,12 +13,21 @@
     "build:all": "npm run build:rust && npm run build",
     "start": "node dist/index.js",
     "mainnet:preflight": "npm run build && node dist/scripts/mainnet-preflight.js",
+    "gates:status": "npm run build && node scripts/gate-status.mjs",
+    "gates:evidence": "npm run build && node scripts/gate-status.mjs --strict",
+    "mainnet:launch": "npm run build && node scripts/mainnet-launch.mjs",
+    "mainnet:launch:assert-blocked": "npm run build && node scripts/mainnet-launch.mjs --assert-blocked",
+    "pq:evaluate": "node ../../tools/pq-proof-evaluation/evaluate.mjs",
+    "proof:registry": "npm run build && node scripts/proof-registry-check.mjs",
+    "infra:guard": "node scripts/infra-guard.mjs",
+    "sign:envelope": "npm run build && node scripts/sign-envelope.mjs",
+    "monitor:test": "node --test deploy/selfhosted/monitor.test.mjs",
     "pretestnet": "npm run build",
     "testnet": "node dist/scripts/testnet-node.js",
     "pretestnet:public": "npm run build",
-    "testnet:public": "node dist/scripts/testnet-node.js --seed wss://seed-a.junctiongenerator.net --seed wss://jgc-testnet-seed-b.fly.dev",
+    "testnet:public": "node dist/scripts/testnet-node.js",
     "pretestnet:participate": "npm run build",
-    "testnet:participate": "node dist/scripts/testnet-node.js --participate --seed wss://seed-a.junctiongenerator.net --seed wss://jgc-testnet-seed-b.fly.dev",
+    "testnet:participate": "node dist/scripts/testnet-node.js --participate",
     "pretestnet:producer": "npm run build",
     "testnet:producer": "node dist/scripts/testnet-node.js --produce",
     "test:compose": "node scripts/compose-smoke.mjs",
@@ -70,7 +79,7 @@
     "@scure/bip39": "2.4.0",
     "@scure/btc-signer": "2.4.1",
     "ethers": "6.17.0",
-    "ws": "^8.17.0"
+    "ws": "8.23.1"
   },
   "devDependencies": {
     "@jest/globals": "^29.7.0",
@@ -83,7 +92,10 @@
   },
   "overrides": {
     "brace-expansion": "1.1.18",
-    "js-yaml": "3.15.2"
+    "js-yaml": "3.15.2",
+    "ethers": {
+      "ws": "$ws"
+    }
   },
   "jest": {
     "preset": "ts-jest/presets/default-esm",
@@ -93,8 +105,10 @@
     ],
     "testPathIgnorePatterns": [
       "/node_modules/",
-      "/dist/",
-      "<rootDir>/\\.tmp/"
+      "/dist/"
+    ],
+    "roots": [
+      "<rootDir>/src"
     ],
     "maxWorkers": 1,
     "workerIdleMemoryLimit": "512MB",

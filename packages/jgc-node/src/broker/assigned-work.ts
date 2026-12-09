@@ -30,15 +30,93 @@ export interface WorkJob {
 }
 type Event =
   | { kind: "credit"; jobId: string; buyer: string; amount: string }
-  | { kind: "create"; jobId: string; network: string; epoch: number; left: number[]; right: number[]; funding?: { buyer: string; amount: string; expiresAt: number }; now?: number }
-  | { kind: "refund"; jobId: string; buyer: string; now: number }
+  | { kind: "create"; jobId: string; network: string; epoch: number; left: number[]; right: number[]; funding?: { buyer: string; amount: string; expiresAt: number }; now?: number; buyerPublicKey?: string; buyerSignature?: string }
+  | { kind: "refund"; jobId: string; buyer: string; now: number; buyerPublicKey?: string; buyerSignature?: string; reason?: string }
   | { kind: "lease"; jobId: string; leaseId: string; miner: string; deadline: number; now: number }
   | { kind: "complete"; jobId: string; leaseId: string; miner: string; output: string; commitment: string; now: number; publicKey?: string; signature?: string };
 
+export interface AuthorizedFundedJobParams {
+  network: string;
+  epoch: number;
+  jobId: string;
+  left: number[];
+  right: number[];
+  buyerPublicKey: string;
+  amount: string;
+  expiresAt: number;
+}
+
+function keyCommitment(prefix: "workkey:" | "buyerkey:", publicKey: string, label: string): string {
+  if (!pqIsValidPublicKey(publicKey)) throw new Error(`Invalid ${label} public key`);
+  return prefix + createHash("sha3-256").update(Buffer.from(publicKey, "hex")).digest("hex");
+}
+
+function verifySignatureHex(publicKey: unknown, digest: Uint8Array, signature: unknown): boolean {
+  return typeof publicKey === "string"
+    && typeof signature === "string"
+    && signature.length === PQ_SIZES.signature * 2
+    && /^[0-9a-fA-F]+$/.test(signature)
+    && pqVerifyHashSignature(signature, digest, publicKey);
+}
+
 /** Full key commitment for work identities; not a payment address. */
 export function workMinerIdentity(publicKey: string): string {
-  if (!pqIsValidPublicKey(publicKey)) throw new Error("Invalid worker public key");
-  return "workkey:" + createHash("sha3-256").update(Buffer.from(publicKey, "hex")).digest("hex");
+  return keyCommitment("workkey:", publicKey, "worker");
+}
+
+/** Full key commitment for authorized buyer identities; not a payment address. */
+export function workBuyerIdentity(publicKey: string): string {
+  return keyCommitment("buyerkey:", publicKey, "buyer");
+}
+
+export function workInputCommitment(left: number[], right: number[]): string {
+  vectors(left, right);
+  return hash(["jgc/vector-input/v1", left, right]);
+}
+
+/** Domain-separated buyer authorization digest binding job terms and funding reservation. */
+export function workJobAuthorizationHash(params: AuthorizedFundedJobParams): Uint8Array {
+  identifier(params.network);
+  identifier(params.jobId);
+  integer(params.epoch);
+  integer(params.expiresAt);
+  amount(params.amount);
+  const buyer = workBuyerIdentity(params.buyerPublicKey);
+  const inputCommitment = workInputCommitment(params.left, params.right);
+  return createHash("sha3-256").update(JSON.stringify([
+    "jgc/assigned-job-auth/v1",
+    params.network,
+    params.epoch,
+    params.jobId,
+    VECTOR_PROGRAM,
+    inputCommitment,
+    params.left.length,
+    buyer,
+    params.amount,
+    params.expiresAt,
+  ])).digest();
+}
+
+/** Domain-separated buyer cancellation/refund digest binding network, job, buyer, and reason. */
+export function workCancelSignatureHash(
+  network: string,
+  jobId: string,
+  buyer: string,
+  reason = "buyer-cancel",
+): Uint8Array {
+  identifier(network);
+  identifier(jobId);
+  identifier(buyer);
+  if (typeof reason !== "string" || reason.length === 0 || reason.length > 128) {
+    throw new Error("Invalid cancellation reason");
+  }
+  return createHash("sha3-256").update(JSON.stringify([
+    "jgc/assigned-job-cancel/v1",
+    network,
+    jobId,
+    buyer,
+    reason,
+  ])).digest();
 }
 
 /** Domain-separated signature digest binds the complete assigned context. */
@@ -96,20 +174,38 @@ function transition(jobs: Map<string, WorkJob>, balances: Map<string, bigint>, c
   if (event.kind === "create") {
     if (event.network !== network || jobs.has(event.jobId)) throw new Error("Wrong network or duplicate job");
     integer(event.epoch);
-    vectors(event.left, event.right);
+    const inputCommitment = workInputCommitment(event.left, event.right);
     if (event.funding) {
       identifier(event.funding.buyer);
       const units = amount(event.funding.amount);
       integer(event.now!);
       integer(event.funding.expiresAt);
       if (event.funding.expiresAt <= event.now!) throw new Error("Expired reservation");
+      if (event.funding.buyer.startsWith("buyerkey:") || event.buyerPublicKey !== undefined || event.buyerSignature !== undefined) {
+        if (typeof event.buyerPublicKey !== "string"
+            || workBuyerIdentity(event.buyerPublicKey) !== event.funding.buyer
+            || !verifySignatureHex(event.buyerPublicKey, workJobAuthorizationHash({
+              network: event.network,
+              epoch: event.epoch,
+              jobId: event.jobId,
+              left: event.left,
+              right: event.right,
+              buyerPublicKey: event.buyerPublicKey,
+              amount: event.funding.amount,
+              expiresAt: event.funding.expiresAt,
+            }), event.buyerSignature)) {
+          throw new Error("Invalid buyer authorization signature");
+        }
+      }
       const available = balances.get(event.funding.buyer) ?? 0n;
       if (available < units) throw new Error("Insufficient buyer credits");
       balances.set(event.funding.buyer, available - units);
+    } else if (event.buyerPublicKey !== undefined || event.buyerSignature !== undefined) {
+      throw new Error("Buyer authorization requires funded reservation");
     }
     jobs.set(event.jobId, {
       jobId: event.jobId, network, epoch: event.epoch, programDigest: VECTOR_PROGRAM,
-      inputCommitment: hash(["jgc/vector-input/v1", event.left, event.right]),
+      inputCommitment,
       resourceUnits: event.left.length, left: event.left, right: event.right,
       ...(event.funding ? { reservation: { ...event.funding, status: "reserved" as const } } : {}),
     });
@@ -122,6 +218,14 @@ function transition(jobs: Map<string, WorkJob>, balances: Map<string, bigint>, c
   if (event.kind === "refund") {
     const reservation = job.reservation;
     if (!reservation || event.buyer !== reservation.buyer) throw new Error("Unauthorized refund");
+    if (reservation.buyer.startsWith("buyerkey:") || event.buyerPublicKey !== undefined || event.buyerSignature !== undefined) {
+      const reason = event.reason ?? "buyer-cancel";
+      if (typeof event.buyerPublicKey !== "string"
+          || workBuyerIdentity(event.buyerPublicKey) !== reservation.buyer
+          || !verifySignatureHex(event.buyerPublicKey, workCancelSignatureHash(network, event.jobId, reservation.buyer, reason), event.buyerSignature)) {
+        throw new Error("Invalid buyer cancellation signature");
+      }
+    }
     if (job.lease && event.now < job.lease.deadline) throw new Error("Lease still active");
     balances.set(reservation.buyer, (balances.get(reservation.buyer) ?? 0n) + amount(reservation.amount));
     reservation.status = "refunded";
@@ -150,11 +254,9 @@ function transition(jobs: Map<string, WorkJob>, balances: Map<string, bigint>, c
   }
   if (event.commitment !== workResultCommitment(job, event.output)) throw new Error("Result context mismatch");
   if (event.miner.startsWith("workkey:") || event.publicKey !== undefined || event.signature !== undefined) {
-    if (typeof event.publicKey !== "string" || typeof event.signature !== "string"
-        || event.signature.length !== PQ_SIZES.signature * 2
-        || !/^[0-9a-fA-F]+$/.test(event.signature)
+    if (typeof event.publicKey !== "string"
         || workMinerIdentity(event.publicKey) !== event.miner
-        || !pqVerifyHashSignature(event.signature, workResultSignatureHash(job, event.output), event.publicKey)) {
+        || !verifySignatureHex(event.publicKey, workResultSignatureHash(job, event.output), event.signature)) {
       throw new Error("Invalid worker signature");
     }
   }
@@ -224,9 +326,54 @@ export class AssignedWorkJournal {
       funding: { buyer, amount: units, expiresAt }, now: this.clock() });
   }
 
+  /** Buyer-signed remote job creation and reservation; buyer identity is key-derived and replayed. */
+  createAuthorizedFunded(params: {
+    jobId: string;
+    epoch: number;
+    left: number[];
+    right: number[];
+    buyerPublicKey: string;
+    units: string;
+    expiresAt: number;
+    buyerSignature: string;
+  }): WorkJob {
+    const buyer = workBuyerIdentity(params.buyerPublicKey);
+    return this.append({
+      kind: "create",
+      jobId: params.jobId,
+      network: this.network,
+      epoch: params.epoch,
+      left: params.left,
+      right: params.right,
+      funding: { buyer, amount: params.units, expiresAt: params.expiresAt },
+      now: this.clock(),
+      buyerPublicKey: params.buyerPublicKey,
+      buyerSignature: params.buyerSignature,
+    });
+  }
+
   /** Refund before dispatch or after lease timeout. No cancellation of active work. */
   refund(jobId: string, buyer: string): WorkJob {
     return this.append({ kind: "refund", jobId, buyer, now: this.clock() });
+  }
+
+  /** Buyer-signed cancellation/refund before dispatch or after lease expiry. */
+  cancelAuthorized(params: {
+    jobId: string;
+    buyerPublicKey: string;
+    buyerSignature: string;
+    reason?: string;
+  }): WorkJob {
+    const buyer = workBuyerIdentity(params.buyerPublicKey);
+    return this.append({
+      kind: "refund",
+      jobId: params.jobId,
+      buyer,
+      now: this.clock(),
+      buyerPublicKey: params.buyerPublicKey,
+      buyerSignature: params.buyerSignature,
+      ...(params.reason !== undefined ? { reason: params.reason } : {}),
+    });
   }
 
   create(jobId: string, epoch: number, left: number[], right: number[]): WorkJob {
@@ -258,5 +405,9 @@ export class AssignedWorkJournal {
 
   get(jobId: string): WorkJob | undefined {
     return structuredClone(this.read().jobs.get(jobId));
+  }
+
+  listJobs(): WorkJob[] {
+    return structuredClone([...this.read().jobs.values()]);
   }
 }

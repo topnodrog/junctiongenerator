@@ -1,3 +1,10 @@
+> **Historical release (2026-09-02; reviewed 2026-11-03).** This prerelease
+> embeds the now-retired Google Cloud / Fly.io seed defaults and is kept only
+> so old evidence can be reproduced. Do not use it as a current runner path:
+> build from the current checkout and supply `JGC_SEEDS`. See
+> [`deploy/selfhosted/README.md`](deploy/selfhosted/README.md) and the current
+> verification in [`../../docs/mainnet/RESECURE_REPORT.md`](../../docs/mainnet/RESECURE_REPORT.md).
+
 # JGC Node v0.1.0 — JGTC v2 closed beta
 
 This is the first pinned runner release for the early, valueless
@@ -7,7 +14,7 @@ This is the first pinned runner release for the early, valueless
 
 - the frozen v2 chain identity and repaired settlement transaction IDs;
 - outbound-only validator/back-checker and participant modes;
-- two-provider WSS seed defaults;
+- two-provider WSS seed defaults (retired; current builds require `JGC_SEEDS`);
 - zero-premine 144-block JGTC settlement;
 - versioned crash-safe storage and recoverable incompatible-state handling;
 - compiled JavaScript, source, locked npm dependencies, Docker runner files,
@@ -17,6 +24,24 @@ This is the first pinned runner release for the early, valueless
 
 The release bundle deliberately excludes wallets, participant identities,
 chain data, provider credentials, and local evidence.
+
+## Mode and work distinctions
+
+Do not conflate these three separate node and service paths:
+
+1. **Testnet pilot receipts (`simnet-receipts-v1`)**: `npm run testnet:participate`
+   submits equal-weight, ML-DSA-signed simulation receipts for valueless
+   `jgtc-testnet-v2` epoch settlement. They record participation presence, not
+   cryptographically sound useful-work proofs.
+2. **Historical observer sync (`--seed-only`)**: wallet-free back-checker mode
+   that downloads headers and blocks from genesis, verifies consensus links and
+   checkpoints across offline restarts, and never creates a wallet or submits
+   compute receipts.
+3. **Paid / funded useful-work settlement (`AssignedWorkJournal` + `FundedSettlementLedger`)**:
+   buyer-signed job authorization, worker-signed bounded execution, and
+   consensus-anchored UTXO settlement, cancellation, restart, and reorg
+   tracking. Value-bearing paid mainnet work remains blocked behind the open
+   `usefulServices` and `proofSystem` mainnet gates.
 
 ## Verify and run
 

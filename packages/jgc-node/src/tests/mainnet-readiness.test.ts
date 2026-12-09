@@ -88,4 +88,15 @@ describe("mainnet readiness guard", () => {
       mainnetReadiness: ready,
     }, createNetworkGenesis(MAINNET_NETWORK))).toThrow(/authenticated P2P mode/);
   });
+
+  test("a caller's complete readiness record cannot override a blocked node build", () => {
+    const gates = Object.fromEntries(MAINNET_GATE_KEYS.map((key) => [key, true]));
+    const ready = { ...MAINNET_READINESS, status: "ready" as const, gates };
+    expect(() => new JGCNode({
+      listenPort: 0, rpcPort: 0, networkMagic: MAINNET_NETWORK.networkMagic, maxPeers: 8,
+      enableBroker: false, junctionGeneratorMode: false, chainId: MAINNET_NETWORK.chainId,
+      consensusVersion: MAINNET_NETWORK.consensusVersion, proofMode: MAINNET_NETWORK.proofMode,
+      requireNetworkIdentity: true, requirePeerAuthentication: true, mainnetReadiness: ready,
+    }, createNetworkGenesis(MAINNET_NETWORK))).toThrow(/mainnet launch is blocked.*proofSystem/);
+  });
 });

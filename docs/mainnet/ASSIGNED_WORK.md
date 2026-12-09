@@ -1,3 +1,7 @@
+> **Implementation record (2026-09-13; reviewed 2026-11-03).** The bounded
+> assigned-work journal is real, but it is a rehearsal store, not a funded
+> production service. The `usefulServices` gate remains open. Current launch state: [`README.md`](README.md), [`LAUNCH_PLAN.md`](LAUNCH_PLAN.md), [`RESECURE_REPORT.md`](RESECURE_REPORT.md) and [`gate-status.json`](gate-status.json).
+
 # Assigned useful-work foundation
 
 The local `AssignedWorkJournal` in `packages/jgc-node/src/broker/assigned-work.ts`
@@ -94,9 +98,31 @@ Local validation on 2026-09-13: `npm run release:check` passed 54 suites / 466
 tests, typecheck, build, bundle verification and four release-manifest tests.
 All ten remaining mainnet gates, including `usefulServices`, remain blocked.
 
-Next steps are authenticated remote dispatch, production persistence and recovery,
-real buyer funding, settlement tied to a consensus ledger transaction,
-and reward/reorg accounting. Verifying the output proves correctness of this
-small calculation, not that a particular machine spent time or energy doing it.
-It does not establish general LLM correctness, useful demand, storage service,
-permissionless consensus, or mainnet readiness.
+## Buyer-signed authorization and consensus-anchored settlement
+
+`AssignedWorkJournal` now supports ML-DSA-65 buyer-authorized job creation and
+cancellation via `workBuyerIdentity(publicKey)` (`buyerkey:<sha3-256>`),
+`workJobAuthorizationHash(...)`, `workCancelSignatureHash(...)`,
+`createAuthorizedFunded(...)`, and `cancelAuthorized(...)`. Buyer signatures
+are persisted and re-verified on every journal replay.
+
+`packages/jgc-node/src/broker/funded-settlement.ts` adds
+`FundedSettlementLedger`, pairing the assigned-work journal with a durable,
+checksum-linked settlement log that anchors completed jobs to on-chain JGC
+transactions (`buildJobSettlementAnchorScript` `OP_RETURN` commitment + worker
+payout verification) and reconciles across:
+
+- block confirmation on the active chain (`confirmed`),
+- buyer-authorized cancellation/refund (`cancelled_refunded`, blocked while a worker lease is active),
+- node and journal restarts (`reconcile(node)`),
+- chain reorganizations where the settlement tx returns to the mempool and re-confirms once on the winning branch (`pending_reconfirm` -> `confirmed`), and
+- chain reorganizations where the winning branch double-spends the buyer's funding UTXO (`orphaned_invalid`).
+
+Remaining work to close `usefulServices` in [`gate-status.json`](gate-status.json):
+authenticated HTTP/P2P remote dispatch transport, encrypted storage contracts
+with availability challenges/replication/repair, reviewed non-simulation work
+proofs, and signed gate evidence once ready. Verifying the bounded dot-product
+output proves correctness of this small calculation, not that a particular
+machine spent time or energy doing it. It does not establish general LLM
+correctness, useful demand, storage service, permissionless consensus, or
+mainnet readiness.

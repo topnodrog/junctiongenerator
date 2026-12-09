@@ -1,4 +1,24 @@
+> **Dated handoff (2026-09-13; reviewed 2026-11-03).** Gate acceptance criteria
+> remain relevant, but the closure mechanism is now
+> [`GATE_CLOSURE_PROTOCOL.md`](GATE_CLOSURE_PROTOCOL.md) and the current state is
+> [`gate-status.json`](gate-status.json). No gate has been flipped; no value-bearing
+> mainnet has been launched.
+
 # Mainnet remaining-gates handoff
+
+## December 2026 gate check
+
+The compiled baseline still has ten open gates. Deterministic consensus and peer authentication pass their engineering checks. All twelve gates need signed evidence for the same release commit. The checked-in ledger has zero records, the trust policy has zero keys and the compiled proof registry contains placeholders.
+
+The runner release workflow compares a ZIP and a CycloneDX inventory built on two clean Ubuntu machines. The inventory covers the Node and Rust packages in the staged lockfiles, including build and test dependencies. Both builds must match before a tag can publish. Closing the reproducible-artifacts gate still requires a mainnet candidate with the intended genesis, a verified signing authority and signed independent rebuild evidence.
+
+From a source checkout, `npm run pq:evaluate` in `packages/jgc-node` runs the pinned Rust research harness and its saved-proof checks. Production proof selection, the shielded payment implementation and independent cryptographic review remain open. The payment-privacy and governance contracts name future test suites (`shielded-payments.test.ts` and `governance.test.ts`). Those suites require the underlying protocol implementations.
+
+External Windows and Linux observers synced the testnet from genesis to block 4,368 and retained the checkpoint through an offline restart. The release-specific multi-host soak still needs the specified duration, seed-loss and reorganization evidence. [Windows results](https://github.com/topnodrog/junctiongenerator/actions/runs/47566884659/job/145820547606) and [Linux results](https://github.com/topnodrog/junctiongenerator/actions/runs/47566319656/job/145818800186).
+
+The [gate table below](#all-remaining-gates) gives the acceptance criteria for all ten. The [closure protocol](GATE_CLOSURE_PROTOCOL.md) explains how reviewers submit evidence and how operators verify the archive.
+
+## September 2026 implementation record
 
 Prepared 2026-09-13 after the offline PQ verifier hardening. This is a continuation
 record, not permission to merge, activate mainnet or waive acceptance criteria.

@@ -1,0 +1,140 @@
+"""Run the release generators on isolated, manifest-verified bundles."""
+
+import base64
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from zipfile import ZipFile
+
+
+SCRIPTS = Path(__file__).resolve().parent
+GENERATE_MANIFEST = """
+import {writeFileSync} from 'node:fs';
+import {basename, join} from 'node:path';
+const {buildReleaseManifest, collectReleaseFiles} = await import(process.argv[1]);
+const dir = process.argv[2];
+const fields = {artifact: basename(dir), version: '0.1.0', commit: 'a'.repeat(40),
+    network: 'jgtc-testnet-v2', genesisHash: 'b'.repeat(64),
+    proofMode: 'simnet-receipts-v1', seeds: ['wss://fixture.invalid']};
+writeFileSync(join(dir, 'RELEASE-MANIFEST.json'),
+    JSON.stringify(buildReleaseManifest(fields, collectReleaseFiles(dir))));
+"""
+
+
+def fixture(parent, reverse=False):
+    root = parent / "jgc-node-v0.1.0"
+    package = {"name": "runner-fixture", "version": "0.1.0"}
+    integrity = base64.b64encode(bytes.fromhex("ab" * 32)).decode()
+    packages = {"": package, "node_modules/parent": {"version": "1.0.0"},
+                "node_modules/@scope/lib": {"version": "2.0.0"},
+                "node_modules/parent/node_modules/@scope/lib": {
+                    "version": "2.0.0", "integrity": f"sha256-{integrity}"}}
+    files = {
+        "package.json": json.dumps(package),
+        "package-lock.json": json.dumps({"lockfileVersion": 3, "packages": packages}),
+        "rust/Cargo.lock": (
+            'version = 4\n[[package]]\nname = "runner"\nversion = "0.1.0"\n'
+            '[[package]]\nname = "registry-crate"\nversion = "1.2.3"\n'
+            'source = "registry+https://github.com/rust-lang/crates.io-index"\n'
+            f'checksum = "{"cd" * 32}"\n'
+        ),
+    }
+    for name in sorted(files, reverse=reverse):
+        target = root / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(files[name].encode())
+        stamp = 1000000000 if reverse else 1600000000
+        os.utime(target, (stamp, stamp))
+    subprocess.run(["node", "--input-type=module", "-e", GENERATE_MANIFEST,
+                    (SCRIPTS / "release-manifest.mjs").as_uri(), str(root)], check=True)
+    return root
+
+
+def generate(script, bundle, output, check=True):
+    return subprocess.run([sys.executable, str(SCRIPTS / script), str(bundle), str(output)],
+                          capture_output=True, text=True, check=check)
+
+
+class ReleaseArtifacts(unittest.TestCase):
+    def test_archive_ignores_order_and_mtime_and_rejects_changed_content(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            copies = [fixture(directory / "first"), fixture(directory / "second", reverse=True)]
+            archives = [directory / "first.zip", directory / "second.zip"]
+            for bundle, path in zip(copies, archives):
+                generate("archive-runner-release.py", bundle, path)
+                expected = {p.relative_to(bundle.parent).as_posix(): p.read_bytes()
+                            for p in bundle.rglob("*") if p.is_file()}
+                with ZipFile(path) as archive:
+                    self.assertEqual(archive.namelist(), sorted(expected))
+                    for name, data in expected.items():
+                        self.assertEqual(archive.read(name), data)
+            original = archives[0].read_bytes()
+            self.assertEqual(original, archives[1].read_bytes())
+            (copies[0] / "rust/Cargo.lock").write_bytes(b"changed\n")
+            failure = generate("archive-runner-release.py", copies[0], archives[0], check=False)
+            self.assertNotEqual(failure.returncode, 0)
+            self.assertIn("do not match", failure.stderr)
+            self.assertEqual(archives[0].read_bytes(), original)
+
+    def test_sbom_covers_both_lockfiles_and_binds_the_release(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            bundle = fixture(directory)
+            path = directory / "runner.cdx.json"
+            generate("release-sbom.py", bundle, path)
+            raw = path.read_bytes()
+            generate("release-sbom.py", bundle, path)
+            self.assertEqual(path.read_bytes(), raw)
+            document = json.loads(raw)
+            components = {entry["bom-ref"]: entry for entry in document["components"]}
+            nested = "npm:node_modules/parent/node_modules/@scope/lib"
+            self.assertEqual(list(components), sorted([
+                nested, "npm:node_modules/@scope/lib", "npm:node_modules/parent",
+                "cargo:runner@0.1.0", "cargo:registry-crate@1.2.3",
+            ]))
+            self.assertEqual(components[nested]["purl"], "pkg:npm/%40scope/lib@2.0.0")
+            self.assertEqual(components[nested]["hashes"], [{"alg": "SHA-256", "content": "ab" * 32}])
+            crate = components["cargo:registry-crate@1.2.3"]
+            self.assertEqual(crate["purl"], "pkg:cargo/registry-crate@1.2.3")
+            self.assertEqual(crate["hashes"], [{"alg": "SHA-256", "content": "cd" * 32}])
+            metadata = document["metadata"]["component"]
+            properties = {p["name"]: p["value"] for p in metadata["properties"]}
+            self.assertEqual(properties["jgc:release:commit"], "a" * 40)
+            digest = hashlib.sha256((bundle / "RELEASE-MANIFEST.json").read_bytes()).hexdigest()
+            self.assertEqual(properties["jgc:release:manifest:sha256"], digest)
+
+
+    def test_sbom_rejects_changed_or_ambiguous_lockfiles(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            bundle = fixture(directory)
+            output = directory / "runner.cdx.json"
+            for name in ["package-lock.json", "rust/Cargo.lock"]:
+                with self.subTest(lockfile=name):
+                    lock = bundle / name
+                    original = lock.read_bytes()
+                    lock.write_bytes(original + b"\n")
+                    failure = generate("release-sbom.py", bundle, output, check=False)
+                    self.assertNotEqual(failure.returncode, 0)
+                    self.assertIn(f"{name} must match exactly one", failure.stderr)
+                    self.assertFalse(output.exists())
+                    lock.write_bytes(original)
+            manifest_path = bundle / "RELEASE-MANIFEST.json"
+            manifest = json.loads(manifest_path.read_bytes())
+            entry = next(item for item in manifest["files"] if item["path"] == "rust/Cargo.lock")
+            manifest["files"].append(entry)
+            manifest_path.write_bytes(json.dumps(manifest).encode())
+            failure = generate("release-sbom.py", bundle, output, check=False)
+            self.assertNotEqual(failure.returncode, 0)
+            self.assertIn("rust/Cargo.lock must match exactly one", failure.stderr)
+            self.assertFalse(output.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

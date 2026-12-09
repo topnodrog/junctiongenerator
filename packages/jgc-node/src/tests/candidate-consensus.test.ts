@@ -2,10 +2,11 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { JGCNode, type PeerConnection } from "../network/node.js";
+import { jest } from "@jest/globals";
+import type { JGCNode as CandidateNode, PeerConnection } from "../network/node.js";
 import { AuthSession } from "../network/auth-session.js";
 import { MAINNET_NETWORK, createNetworkGenesis, TESTNET_NETWORK } from "../config/networks.js";
-import { MAINNET_READINESS, MAINNET_GATE_KEYS, type MainnetGateRecord } from "../config/mainnet-readiness.js";
+import * as readiness from "../config/mainnet-readiness.js";
 import { BlockProducer, DEFAULT_MINERS } from "../sim/harness.js";
 import { pqGenerateKeyPair, pqSignContribution } from "../crypto/pq-signatures.js";
 import { pqProveCompute, pqToComputeProof } from "../crypto/pq-zkp.js";
@@ -19,15 +20,24 @@ const key = pqGenerateKeyPair("61".repeat(32));
 const remote = pqGenerateKeyPair("62".repeat(32));
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 const genesis = () => createNetworkGenesis(MAINNET_NETWORK);
-// Test-only readiness overrides exercise candidate rules with zero-value,
-// constrained simulation receipts. They are not mainnet proof evidence.
+// Model a ready build only in this Jest suite. The node still validates the
+// candidate identity, genesis, signed peer sessions and consensus rules.
+const candidateReadiness = {
+  ...readiness.MAINNET_READINESS, status: "ready" as const,
+  gates: Object.fromEntries(readiness.MAINNET_GATE_KEYS.map((key) => [key, true])),
+};
+jest.unstable_mockModule("../config/mainnet-readiness.js", () => ({
+  ...readiness,
+  assertMainnetLaunchAllowed: (record: unknown = candidateReadiness) => readiness.assertMainnetLaunchAllowed(record),
+}));
+const { JGCNode } = await import("../network/node.js");
 const config = (dataDir?: string): NodeConfig => ({
   listenPort: 0, rpcPort: 0, maxPeers: 8, enableBroker: false, junctionGeneratorMode: false,
   networkMagic: MAINNET_NETWORK.networkMagic, chainId: MAINNET_NETWORK.chainId,
   consensusVersion: MAINNET_NETWORK.consensusVersion, proofMode: MAINNET_NETWORK.proofMode,
   requireNetworkIdentity: true, requirePeerAuthentication: true,
   p2pPublicKey: key.publicKey, p2pPrivateKey: key.privateKey, dataDir, snapshotIntervalBlocks: 1,
-  mainnetReadiness: { ...MAINNET_READINESS, status: "ready", gates: Object.fromEntries(MAINNET_GATE_KEYS.map(k => [k, true])) as unknown as MainnetGateRecord },
+  mainnetReadiness: candidateReadiness,
 });
 function blocks(count: number, offset = 0): Block[] {
   const producer = new BlockProducer(genesis());
@@ -48,7 +58,7 @@ function blocks(count: number, offset = 0): Block[] {
     return block;
   });
 }
-async function feeder(node: JGCNode) {
+async function feeder(node: CandidateNode) {
   const sent: PeerMessage[] = [];
   const connection: PeerConnection = {
     info: { peerId: "candidate-peer", address: "127.0.0.1:1", version: 0, services: 0n, userAgent: "test", startHeight: 0, bestBlock: "0".repeat(64), connectedAt: 0, lastSeen: 0, bytesSent: 0, bytesReceived: 0, inbound: false },
@@ -63,7 +73,7 @@ async function feeder(node: JGCNode) {
   await node.processMessage(connection.info.peerId, session.seal(message(MT.VERACK, {}))!);
   return (block: Block) => node.processMessage(connection.info.peerId, session.seal(message(MT.BLOCK, structuredClone(block)))!);
 }
-function state(node: JGCNode) {
+function state(node: CandidateNode) {
   return { tip: node.getChainInfo().tipHash, epoch: computeEpochRoot(node.getEpochState()),
     difficulty: node.getCurrentDifficultyBits(), utxos: [...node.getUTXOSet().entries()].sort((a, b) => `${a.txid}:${a.vout}` < `${b.txid}:${b.vout}` ? -1 : 1) };
 }

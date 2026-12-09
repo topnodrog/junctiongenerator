@@ -5,6 +5,9 @@
  * and the post-reorg state matches having mined that branch from the start.
  */
 
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { Block, MinerComputeContribution, Transaction } from "../types/index.js";
 import { MessageType as MT } from "../types/index.js";
 import { JGCNode } from "../network/node.js";
@@ -12,6 +15,18 @@ import { txid, txSigHash } from "../consensus/utxo.js";
 import { hashBlockHeader } from "../consensus/block.js";
 import { pqScriptPubKey, pqSignHash, pqScriptSig, pqGenerateKeyPair } from "../crypto/pq-signatures.js";
 import { BASE_UNITS_PER_JGC } from "../consensus/emission.js";
+import {
+  AssignedWorkJournal,
+  executeVectorDot,
+  workBuyerIdentity,
+  workJobAuthorizationHash,
+  workResultCommitment,
+  workResultSignatureHash,
+} from "../broker/assigned-work.js";
+import {
+  buildJobSettlementAnchorScript,
+  FundedSettlementLedger,
+} from "../broker/funded-settlement.js";
 import {
   makeGenesisBlock, makePeer, makeMessage, makeContribution, BlockProducer, DEFAULT_MINERS,
 } from "../sim/harness.js";
@@ -133,6 +148,226 @@ describe("fork choice + reorg", () => {
     expect(n.getUTXOSet().has(fundingTxid, 0)).toBe(true);
     expect(n.getUTXOSet().has(txid(spend), 0)).toBe(false);
     expect(n.getMempool().map(txid)).toContain(txid(spend));
+  });
+
+  test("reorg re-queues funded work settlement then re-confirms once on the winning branch", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "jgc-reorg-settle-"));
+    try {
+      const genesis = fundedGenesis(alice.publicKey);
+      const nodeDir = join(dir, "node");
+      const workDir = join(dir, "work");
+      const settlementDir = join(dir, "settlement");
+      const nodeCfg: NodeConfig = { ...cfg(), dataDir: nodeDir };
+      const n = new JGCNode(nodeCfg, genesis);
+      n.connectPeer(makePeer("peer", "inproc").conn);
+
+      const pA = new BlockProducer(genesis);
+      const pB = new BlockProducer(genesis, { timeOffsetSec: 7 });
+
+      const work = new AssignedWorkJournal(workDir, "reorg-settle", () => 500);
+      const ledger = new FundedSettlementLedger(settlementDir, "reorg-settle", work);
+      const buyerId = workBuyerIdentity(alice.publicKey);
+      work.credit("dep-1", buyerId, "100");
+      work.createAuthorizedFunded({
+        jobId: "job-reorg",
+        epoch: 1,
+        left: [7, 8],
+        right: [2, -1],
+        buyerPublicKey: alice.publicKey,
+        units: "60",
+        expiresAt: 1000,
+        buyerSignature: pqSignHash(alice.privateKey, workJobAuthorizationHash({
+          network: "reorg-settle",
+          epoch: 1,
+          jobId: "job-reorg",
+          left: [7, 8],
+          right: [2, -1],
+          buyerPublicKey: alice.publicKey,
+          amount: "60",
+          expiresAt: 1000,
+        })),
+      });
+      const leased = work.leaseToKey("job-reorg", bob.publicKey, 120);
+      const output = executeVectorDot(leased.left, leased.right);
+      const commitment = workResultCommitment(leased, output);
+      work.completeSigned(
+        "job-reorg",
+        bob.publicKey,
+        leased.lease!.leaseId,
+        output,
+        commitment,
+        pqSignHash(bob.privateKey, workResultSignatureHash(leased, output)),
+      );
+
+      const fundingTxid = txid(genesis.transactions[1]!);
+      const bobScript = pqScriptPubKey(bob.publicKey);
+      const settlementTx: Transaction = {
+        version: 1,
+        inputs: [{ prevOut: { txid: fundingTxid, vout: 0 }, scriptSig: "", sequence: 0xffffffff }],
+        outputs: [
+          { value: J(6n), scriptPubKey: bobScript },
+          { value: J(3n), scriptPubKey: pqScriptPubKey(alice.publicKey) },
+          { value: 0n, scriptPubKey: buildJobSettlementAnchorScript("reorg-settle", "job-reorg", commitment) },
+        ],
+        locktime: 0,
+      };
+      settlementTx.inputs[0]!.scriptSig = pqScriptSig(pqSignHash(alice.privateKey, txSigHash(settlementTx)), alice.publicKey);
+
+      ledger.submitSettlement({
+        jobId: "job-reorg",
+        workerScriptPubKey: bobScript,
+        minPayoutSatoshis: J(6n),
+        tx: settlementTx,
+        node: n,
+      });
+
+      const a1 = pA.produceBlock(contribs(1), [settlementTx]); pA.confirmBlock(a1);
+      await feed(n, a1);
+      ledger.reconcile(n);
+      expect(ledger.get("job-reorg")).toMatchObject({
+        status: "confirmed",
+        confirmedHeight: 1,
+        confirmedBlockHash: hash(a1),
+        reorgCount: 0,
+      });
+      expect(n.getUTXOSet().get(txid(settlementTx), 0)?.value).toBe(J(6n));
+
+      // Heavier Branch B omits settlementTx on b1/b2 -> reorg disconnects a1 and returns tx to mempool.
+      const b1 = pB.produceBlock(contribs(1)); pB.confirmBlock(b1);
+      const b2 = pB.produceBlock(contribs(2)); pB.confirmBlock(b2);
+      await feed(n, b1);
+      await feed(n, b2);
+      expect(n.getChainInfo().tipHeight).toBe(2);
+
+      ledger.reconcile(n);
+      expect(ledger.get("job-reorg")).toMatchObject({
+        status: "pending_reconfirm",
+        lastOrphanedBlockHash: hash(a1),
+        lastOrphanedHeight: 1,
+        reorgCount: 1,
+      });
+      expect(n.getUTXOSet().has(txid(settlementTx), 0)).toBe(false);
+      expect(n.getMempool().map(txid)).toContain(txid(settlementTx));
+
+      // Branch B mines b3 including settlementTx -> re-confirmed exactly once, persists across restart.
+      const b3 = pB.produceBlock(contribs(3), [settlementTx]); pB.confirmBlock(b3);
+      await feed(n, b3);
+      ledger.reconcile(n);
+      expect(ledger.get("job-reorg")).toMatchObject({
+        status: "confirmed",
+        confirmedHeight: 3,
+        confirmedBlockHash: hash(b3),
+        reorgCount: 1,
+      });
+      expect(n.getUTXOSet().get(txid(settlementTx), 0)?.value).toBe(J(6n));
+
+      const restartedNode = new JGCNode(nodeCfg, genesis);
+      const restartedWork = new AssignedWorkJournal(workDir, "reorg-settle", () => 500);
+      const restartedLedger = new FundedSettlementLedger(settlementDir, "reorg-settle", restartedWork);
+      restartedLedger.reconcile(restartedNode);
+      expect(restartedLedger.get("job-reorg")?.confirmedBlockHash).toBe(hash(b3));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("reorg invalidates funded work settlement when the winning branch double-spends the buyer UTXO", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "jgc-reorg-invalid-"));
+    try {
+      const genesis = fundedGenesis(alice.publicKey);
+      const n = node(genesis);
+      const pA = new BlockProducer(genesis);
+      const pB = new BlockProducer(genesis, { timeOffsetSec: 7 });
+
+      const work = new AssignedWorkJournal(join(dir, "work"), "reorg-invalid", () => 500);
+      const ledger = new FundedSettlementLedger(join(dir, "settlement"), "reorg-invalid", work);
+      const buyerId = workBuyerIdentity(alice.publicKey);
+      work.credit("dep-1", buyerId, "100");
+      work.createAuthorizedFunded({
+        jobId: "job-conflict",
+        epoch: 1,
+        left: [3, 4],
+        right: [5, 6],
+        buyerPublicKey: alice.publicKey,
+        units: "60",
+        expiresAt: 1000,
+        buyerSignature: pqSignHash(alice.privateKey, workJobAuthorizationHash({
+          network: "reorg-invalid",
+          epoch: 1,
+          jobId: "job-conflict",
+          left: [3, 4],
+          right: [5, 6],
+          buyerPublicKey: alice.publicKey,
+          amount: "60",
+          expiresAt: 1000,
+        })),
+      });
+      const leased = work.leaseToKey("job-conflict", bob.publicKey, 120);
+      const output = executeVectorDot(leased.left, leased.right);
+      const commitment = workResultCommitment(leased, output);
+      work.completeSigned(
+        "job-conflict",
+        bob.publicKey,
+        leased.lease!.leaseId,
+        output,
+        commitment,
+        pqSignHash(bob.privateKey, workResultSignatureHash(leased, output)),
+      );
+
+      const fundingTxid = txid(genesis.transactions[1]!);
+      const bobScript = pqScriptPubKey(bob.publicKey);
+      const settlementTx: Transaction = {
+        version: 1,
+        inputs: [{ prevOut: { txid: fundingTxid, vout: 0 }, scriptSig: "", sequence: 0xffffffff }],
+        outputs: [
+          { value: J(6n), scriptPubKey: bobScript },
+          { value: J(3n), scriptPubKey: pqScriptPubKey(alice.publicKey) },
+          { value: 0n, scriptPubKey: buildJobSettlementAnchorScript("reorg-invalid", "job-conflict", commitment) },
+        ],
+        locktime: 0,
+      };
+      settlementTx.inputs[0]!.scriptSig = pqScriptSig(pqSignHash(alice.privateKey, txSigHash(settlementTx)), alice.publicKey);
+
+      ledger.submitSettlement({
+        jobId: "job-conflict",
+        workerScriptPubKey: bobScript,
+        minPayoutSatoshis: J(6n),
+        tx: settlementTx,
+        node: n,
+      });
+
+      const a1 = pA.produceBlock(contribs(1), [settlementTx]); pA.confirmBlock(a1);
+      await feed(n, a1);
+      ledger.reconcile(n);
+      expect(ledger.get("job-conflict")?.status).toBe("confirmed");
+
+      // Competing Branch B spends the same buyer funding UTXO back to Alice before overtaking A.
+      const conflictingSpend: Transaction = {
+        version: 1,
+        inputs: [{ prevOut: { txid: fundingTxid, vout: 0 }, scriptSig: "", sequence: 0xffffffff }],
+        outputs: [{ value: J(10n), scriptPubKey: pqScriptPubKey(alice.publicKey) }],
+        locktime: 0,
+      };
+      conflictingSpend.inputs[0]!.scriptSig = pqScriptSig(pqSignHash(alice.privateKey, txSigHash(conflictingSpend)), alice.publicKey);
+
+      const b1 = pB.produceBlock(contribs(1), [conflictingSpend]); pB.confirmBlock(b1);
+      const b2 = pB.produceBlock(contribs(2)); pB.confirmBlock(b2);
+      await feed(n, b1);
+      await feed(n, b2);
+
+      ledger.reconcile(n);
+      expect(ledger.get("job-conflict")).toMatchObject({
+        status: "orphaned_invalid",
+        lastOrphanedBlockHash: hash(a1),
+        lastOrphanedHeight: 1,
+        reorgCount: 1,
+      });
+      expect(n.getUTXOSet().has(txid(settlementTx), 0)).toBe(false);
+      expect(n.getUTXOSet().get(txid(conflictingSpend), 0)?.value).toBe(J(10n));
+      expect(n.getMempool()).toHaveLength(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
