@@ -10,6 +10,9 @@
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
+import { createGenesisBlock, hashBlockHeader } from "../consensus/block.js";
+import { TARGET_BLOCK_INTERVAL_SECONDS } from "../consensus/emission.js";
+import { ScratchBlocks } from "../sim/scratch-blocks.js";
 import type { NodeConfig } from "../types/index.js";
 import { JGCNode } from "../network/node.js";
 import { loadVerifierWasm } from "../crypto/zkp.js";
@@ -41,6 +44,12 @@ const nodeCount = positiveInteger(flag("--nodes"), DEFAULT_NODES, "--nodes", MAX
 const blockCount = positiveInteger(flag("--blocks"), DEFAULT_BLOCKS, "--blocks", MAX_BLOCKS);
 const basePort = positiveInteger(flag("--base-port"), DEFAULT_BASE_PORT, "--base-port", 65_000 - MAX_NODES);
 const outputPath = resolve(flag("--output") ?? ".tmp/solo-soak/soak-current.json");
+// The long fixture exercises retargeting at protocol spacing. Its synthetic
+// header dates are isolated from both the normal genesis and elapsed timers.
+const fixtureTime = process.argv.includes("--fixture-time");
+const genesis = fixtureTime
+  ? createGenesisBlock(undefined, Date.UTC(2024, 0, 1) / 1000, "JGC local fixture clock v1")
+  : makeGenesisBlock();
 
 const sleep = (milliseconds: number): Promise<void> => new Promise(resolvePromise => setTimeout(resolvePromise, milliseconds));
 
@@ -64,7 +73,8 @@ async function produceUntil(node: JGCNode, targetHeight: number): Promise<void> 
       const admission = await node.broadcastComputeProof(makeContribution(miner, height));
       if (!admission.ok) throw new Error(`simnet contribution at height ${height}: ${admission.error}`);
     }
-    const accepted = await node.submitBlock(node.buildBlockCandidate());
+    const timestamp = fixtureTime ? genesis.header.timestamp + height * TARGET_BLOCK_INTERVAL_SECONDS : undefined;
+    const accepted = await node.submitBlock(node.buildBlockCandidate(timestamp));
     if (!accepted.ok) throw new Error(`local block at height ${height}: ${accepted.error}`);
   }
 }
@@ -101,15 +111,22 @@ function config(port: number): NodeConfig {
 async function main(): Promise<void> {
   setQuantumVerifierMode("simnet");
   await loadVerifierWasm({ mode: "simnet" });
-  const genesis = makeGenesisBlock();
-  const nodes = Array.from({ length: nodeCount }, (_, index) => new JGCNode(config(basePort + index), genesis));
+  const scratch: ScratchBlocks[] = [];
   const servers: P2PServer[] = [];
   const links: PeerLinks[] = [];
   const startedAt = new Date().toISOString();
-  const startedMs = Date.now();
+  const startedMs = performance.now();
   const url = (port: number): string => `ws://127.0.0.1:${port}`;
 
   try {
+    mkdirSync(dirname(outputPath), { recursive: true });
+    const nodes = Array.from({ length: nodeCount }, (_, index) => {
+      if (blockCount * nodeCount <= 5_000) return new JGCNode(config(basePort + index), genesis);
+      const store = new ScratchBlocks(dirname(outputPath));
+      scratch.push(store);
+      return new JGCNode(config(basePort + index), genesis, store);
+    });
+    console.log(`[SoloSoak] ${startedAt} | single host | header clock: ${fixtureTime ? "synthetic fixture" : "wall"}`);
     for (let index = 0; index < nodes.length; index++) {
       servers.push(await startP2PServer(nodes[index]!, basePort + index));
     }
@@ -155,11 +172,16 @@ async function main(): Promise<void> {
     const finalTipHash = finalTips[0]!.tipHash;
     const allNodesAgree = finalTips.every(info => info.tipHeight === blockCount && info.tipHash === finalTipHash);
     const evidence = {
-      schemaVersion: "jgc-solo-soak/v1",
+      schemaVersion: "jgc-solo-soak/v2",
       mode: "simnet",
+      hosts: 1,
+      genesisHash: hashBlockHeader(genesis.header),
+      headerClock: fixtureTime ? "synthetic" : "wall",
+      fixtureIntervalSec: fixtureTime ? TARGET_BLOCK_INTERVAL_SECONDS : null,
+      productionPauseMs: PRODUCTION_INTERVAL_MS,
       startedAt,
       completedAt: new Date().toISOString(),
-      elapsedMs: Date.now() - startedMs,
+      elapsedMs: Math.round(performance.now() - startedMs),
       nodes: nodeCount,
       blocksRequested: blockCount,
       blocksProduced: producer.getChainInfo().tipHeight,
@@ -176,9 +198,8 @@ async function main(): Promise<void> {
       },
       allNodesAgree,
       finalTips,
-      releaseBoundary: "Local simnet evidence only; production proof, economics, fork-choice, and independent review remain required.",
+      releaseBoundary: "Single-host simulation only. No real-cadence, multi-host, useful-work or launch credit.",
     };
-    mkdirSync(dirname(outputPath), { recursive: true });
     writeFileSync(outputPath, `${JSON.stringify(evidence, null, 2)}\n`, "utf8");
     console.log(`[SoloSoak] ${allNodesAgree ? "PASS" : "FAIL"}: ${nodeCount} nodes, ${blockCount} blocks`);
     console.log(`[SoloSoak] Wrote evidence to ${outputPath}`);
@@ -186,6 +207,7 @@ async function main(): Promise<void> {
   } finally {
     for (const link of links) link.close();
     for (const server of servers) await server.close();
+    for (const store of scratch) store.close();
   }
 }
 

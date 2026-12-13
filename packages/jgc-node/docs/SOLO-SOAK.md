@@ -10,14 +10,22 @@ From `packages/jgc-node`, run the default 1,000-block, five-node rehearsal:
 npm run solo-soak
 ```
 
-For a shorter partition check, or an attempt at the planned accelerated rehearsal ceiling:
+For a shorter partition check or the original wall-clock attempt, run
 
 ```text
 npm run solo-soak -- --blocks 96 --nodes 5 --output .tmp/solo-soak/96.json
 npm run solo-soak -- --blocks 100000 --nodes 5 --output .tmp/solo-soak/100k.json
 ```
 
-The JSON records the elapsed time, split and isolated tip hashes, isolated peer count and final tip of each node. One-node or one-block runs have no partition and report `partition.exercised: false`. A 100,000-block request takes at least about 14 hours at the configured pace. Only a completed run supplies evidence for its requested height.
+The fixed simulated miners can fall below the difficulty target after fast retarget windows. A rejected block stops the run. Keep that failure. To test long-history storage, validation and catch-up separately, use the explicit fixture clock.
+
+```text
+npm run solo-soak -- --blocks 100000 --nodes 5 --fixture-time --output .tmp/solo-soak/fixture-100k.json
+```
+
+The fixture has a separate genesis and synthetic header dates spaced 600 seconds apart. Both modes measure actual elapsed time with a monotonic clock and keep the same validation, half-second production pause and peer limits. A fixture run cannot replace the wall-clock command or the real-cadence gate. Beyond 5,000 total block copies, allow about 20 GiB of scratch disk for five 100,000-block histories. Each node keeps a separate file and checks each body on read. Normal shutdown removes the files.
+
+The JSON records the clock mode, genesis hash, elapsed time, split and isolated tip hashes, isolated peer count and final tip of each node. One-node or one-block runs have no partition and report `partition.exercised: false`. A 100,000-block request takes at least about 14 hours at the configured pace plus catch-up. Only a completed run supplies evidence for its requested height.
 
 This is an accelerated, single-host simnet rehearsal with simulated work and zero-value transactions. The mainnet soak gate still requires release-specific real-cadence observations, restart and restore drills, reorg evidence and independent hosts. The rehearsal uses no wallet or public seed.
 

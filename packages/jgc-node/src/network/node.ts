@@ -130,14 +130,13 @@ interface NetworkIdentityPayload {
 // Chain State
 // ─────────────────────────────────────────────────────────────────────────────
 
-/**
- * Minimal chain state maintained by the node.
- *
- * BITCOIN ANALOG: CChainState in validation.h
- *   - m_chain: CChain (ordered vector of CBlockIndex*)
- *   - m_chainman: ChainstateManager
- *   - m_blockman: BlockManager (LevelDB index)
- */
+export interface BlockIndex {
+  has(hash: Hash256): boolean;
+  get(hash: Hash256): Block | undefined;
+  set(hash: Hash256, block: Block): void;
+  delete(hash: Hash256): boolean;
+}
+
 export interface ChainState {
   /** Best chain tip block hash. */
   tipHash: Hash256;
@@ -145,8 +144,8 @@ export interface ChainState {
   tipHeight: number;
   /** Map of blockHash → BlockHeader for chain traversal. */
   headers: Map<Hash256, BlockHeader>;
-  /** Map of blockHash → Block (in-memory cache; production: LevelDB). */
-  blocks: Map<Hash256, Block>;
+  /** Block bodies may live on scratch disk during long local simulations. */
+  blocks: BlockIndex;
   /** Height → hash index for the active chain (enables forward traversal
    *  in GETHEADERS/GETBLOCKS service; Bitcoin: CChain's height-indexed vector). */
   heightIndex: Map<number, Hash256>;
@@ -243,8 +242,11 @@ export class JGCNode extends EventEmitter {
   private readonly peerAuthenticationRequired: boolean;
   private readonly authSessions = new Map<string, { session: AuthSession; timer: ReturnType<typeof setTimeout> }>();
 
-  constructor(config: NodeConfig, genesisBlock: Block) {
+  constructor(config: NodeConfig, genesisBlock: Block, scratch?: BlockIndex) {
     super();
+    if (scratch && (config.chainId !== undefined || config.dataDir !== undefined)) {
+      throw new Error("scratch block storage is restricted to ephemeral simulations");
+    }
     if (config.chainId === MAINNET_NETWORK.chainId) {
       if (config.networkMagic !== MAINNET_NETWORK.networkMagic
           || config.consensusVersion !== MAINNET_NETWORK.consensusVersion
@@ -300,11 +302,13 @@ export class JGCNode extends EventEmitter {
 
     // Initialize chain state from genesis.
     const genesisHash = hashBlockHeader(genesisBlock.header);
+    const blocks = scratch ?? new Map<Hash256, Block>();
+    blocks.set(genesisHash, genesisBlock);
     this.chain = {
       tipHash:               genesisHash,
       tipHeight:             0,
       headers:               new Map([[genesisHash, genesisBlock.header]]),
-      blocks:                new Map([[genesisHash, genesisBlock]]),
+      blocks,
       heightIndex:           new Map([[0, genesisHash]]),
       epochState:            initEpochState(0, genesisBlock.header.timestamp),
       currentDifficultyBits: genesisBlock.header.difficultyBits,
