@@ -3,6 +3,7 @@ export { explorerSummary as parseExplorerEvidence } from "../network/explorer-su
 import type { ExplorerSnapshot } from "../network/public-testnet-api.js";
 import { parseJGC } from "../wallet/wallet.js";
 import { TESTNET_GENESIS_HASH, TESTNET_NETWORK } from "../config/networks.js";
+import { BLOCKS_PER_EPOCH, getCumulativeSupply } from "../consensus/emission.js";
 
 export type SoakEvidenceSeverity = "pass" | "warn" | "fail";
 
@@ -27,10 +28,9 @@ export interface SoakEvidenceReport {
 }
 
 const EXPECTED_NETWORK = TESTNET_NETWORK.chainId;
-const EXPECTED_PROOF_MODE = "simnet-receipts-v1";
+const EXPECTED_PROOF_MODE = TESTNET_NETWORK.proofMode;
 const EXPECTED_GENESIS = TESTNET_GENESIS_HASH;
-const EXPECTED_BLOCK_INTERVAL_SEC = 600;
-const EXPECTED_SETTLEMENT_INTERVAL = 144;
+const EXPECTED_BLOCK_INTERVAL_SEC = TESTNET_NETWORK.targetBlockIntervalSec;
 
 function add(
   checks: SoakEvidenceCheck[],
@@ -56,7 +56,7 @@ export function evaluateExplorerEvidence(snapshot: ExplorerSummary | ExplorerSna
   );
 
   const cadenceConfigured = snapshot.targetBlockIntervalSec === EXPECTED_BLOCK_INTERVAL_SEC &&
-    snapshot.issuance.settlementIntervalBlocks === EXPECTED_SETTLEMENT_INTERVAL;
+    snapshot.issuance.settlementIntervalBlocks === BLOCKS_PER_EPOCH;
   add(
     checks,
     "chain.cadence",
@@ -70,14 +70,18 @@ export function evaluateExplorerEvidence(snapshot: ExplorerSummary | ExplorerSna
     ? "zero-premine and zero-genesis-spendable claims hold"
     : "zero-premine issuance claims do not hold");
 
+  // Height zero already accrues the first reward. Check the local schedule
+  // even when every amount supplied by the remote node agrees.
+  const count = snapshot.height + 1;
+  const validHeight = Number.isSafeInteger(count) && count > 0;
   let arithmeticConserved = false;
   try {
     const utxoSupply = parseJGC(snapshot.issuance.utxoSupplyJGTC);
     const pendingEmission = parseJGC(snapshot.issuance.pendingEmissionJGTC);
     const accountedSupply = parseJGC(snapshot.issuance.accountedSupplyJGTC);
     const expectedSupply = parseJGC(snapshot.issuance.expectedSupplyJGTC);
-    arithmeticConserved = utxoSupply >= 0n && pendingEmission >= 0n &&
-      accountedSupply >= 0n && expectedSupply >= 0n &&
+    arithmeticConserved = validHeight && expectedSupply === getCumulativeSupply(count) &&
+      utxoSupply >= 0n && pendingEmission >= 0n &&
       utxoSupply + pendingEmission === accountedSupply &&
       accountedSupply === expectedSupply &&
       snapshot.issuance.pendingEmissionJGTC === snapshot.epoch.pendingRewardPoolJGTC;
@@ -92,23 +96,23 @@ export function evaluateExplorerEvidence(snapshot: ExplorerSummary | ExplorerSna
     `accounted supply ${snapshot.issuance.accountedSupplyJGTC} JGTC; expected ${snapshot.issuance.expectedSupplyJGTC} JGTC`,
   );
 
-  const expectedSettlements = Math.floor((snapshot.height + 1) / EXPECTED_SETTLEMENT_INTERVAL);
+  const expectedSettlements = Math.floor(count / BLOCKS_PER_EPOCH);
   add(
     checks,
     "issuance.settlements",
-    snapshot.issuance.settlementsCompleted === expectedSettlements ? "pass" : "fail",
+    validHeight && snapshot.issuance.settlementsCompleted === expectedSettlements ? "pass" : "fail",
     `${snapshot.issuance.settlementsCompleted} settlement(s) reported at height ${snapshot.height}`,
   );
 
-  const epochProgressValid = snapshot.epoch.blockIndex >= 0 &&
-    snapshot.epoch.blockIndex < EXPECTED_SETTLEMENT_INTERVAL &&
-    snapshot.epoch.blocksRemaining === EXPECTED_SETTLEMENT_INTERVAL - snapshot.epoch.blockIndex &&
+  const epochProgressValid = validHeight && snapshot.epoch.index === expectedSettlements &&
+    snapshot.epoch.blockIndex === count % BLOCKS_PER_EPOCH &&
+    snapshot.epoch.blocksRemaining === BLOCKS_PER_EPOCH - snapshot.epoch.blockIndex &&
     snapshot.epoch.nextSettlementHeight === snapshot.height + snapshot.epoch.blocksRemaining;
   add(
     checks,
     "epoch.progress",
     epochProgressValid ? "pass" : "fail",
-    `epoch block ${snapshot.epoch.blockIndex}/${EXPECTED_SETTLEMENT_INTERVAL}; next settlement height ${snapshot.epoch.nextSettlementHeight}`,
+    `epoch block ${snapshot.epoch.blockIndex}/${BLOCKS_PER_EPOCH}; next settlement height ${snapshot.epoch.nextSettlementHeight}`,
   );
 
   const epoch = snapshot.epoch;
@@ -124,7 +128,9 @@ export function evaluateExplorerEvidence(snapshot: ExplorerSummary | ExplorerSna
   );
 
   const blocks = snapshot.recentBlocks;
-  let linked = blocks.length > 0 && blocks[0]!.height === snapshot.height && blocks[0]!.hash === snapshot.tipHash;
+  let linked = blocks.length > 0 && blocks[0]!.height === snapshot.height && blocks[0]!.hash === snapshot.tipHash &&
+    new Set(blocks.map(block => block.hash)).size === blocks.length &&
+    blocks.every(block => block.height !== 0 || block.hash === EXPECTED_GENESIS);
   const intervals: number[] = [];
   for (let index = 0; index < blocks.length - 1; index++) {
     const newer = blocks[index]!;

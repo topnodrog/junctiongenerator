@@ -76,7 +76,7 @@ JGC_SEEDS="wss://seed-a.example.net,wss://seed-b.example.org,wss://seed-c.exampl
 
 ```text
 ./verify.sh                      # WSS, health, explorer, /status blocked, CORS, cert expiry
-cp inventory.example.json inventory.json   # replace placeholders with real operators
+cp inventory.example.json inventory.json   # private labels and approved WSS endpoints only
 node monitor.mjs --inventory inventory.json
 npm run monitor:test             # from packages/jgc-node
 npm run infra:guard              # from packages/jgc-node
@@ -87,10 +87,12 @@ and an `ok: true` infra guard. Any failure is a deployment blocker.
 
 ## 5. Operations
 
-- **Monitoring:** run `monitor.mjs` from an independent machine on a cron or
-  systemd timer (e.g. every 5 minutes). It polls only `/healthz` and
-  `/explorer`, checks the chain ID and `supplyConserved`, and writes local JSON.
-  It never pauses anything, never calls a model, and never mutates state.
+- **Monitoring** — keep `inventory.json` private. Run `monitor.mjs` on a separate
+  host. It checks `/healthz`, testnet identity, producer status and the reported
+  supply flag. Results follow inventory order and omit hostnames and raw errors.
+  Missing entries and duplicate hostnames fail. A reachable observer can report
+  `waiting`. A health check cannot prove independent operators, correct issuance
+  or new work. Use the soak collector to check amounts against the reward schedule.
 - **Backups:** `./backup.sh /var/backups/jgc` pauses the writer, archives the
   named volume, writes a SHA-256 checksum and unpauses. Store the archive
   off-host and rehearse a restore before relying on it. Verify the chain ID,

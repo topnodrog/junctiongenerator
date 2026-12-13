@@ -5,3 +5,6 @@ rust/target
 rust/pkg
 *.keystore.json
 *.log
+.tmp
+**/.env*
+deploy/selfhosted/inventory.json

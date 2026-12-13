@@ -89,6 +89,7 @@ yarn-error.log*
 .curlrc-gh
 .curlrc-jg
 packages/jgc-node/wallet.keystore.json
+packages/jgc-node/deploy/selfhosted/inventory.json
 *.keystore.json
 
 # vercel
