@@ -79,7 +79,7 @@ function attachSocket(
       const data = encodePeerMessage(msg, node.config.networkMagic);
       const finish = (error?: Error): void => {
         if (error) {
-          console.warn(`[Transport] ${peerId}: send failed: ${error.message}`);
+          console.warn("[Transport] Peer send failed");
           node.disconnectPeer(peerId);
           if (ws.readyState !== WebSocket.CLOSED) ws.terminate();
         } else {
@@ -132,23 +132,23 @@ function attachSocket(
         if (closed) return;
         const msg = decodePeerMessage(frame, node.config.networkMagic);
         if (msg === null) {
-          console.warn(`[Transport] ${peerId}: dropping malformed message`);
+          console.warn("[Transport] Dropping malformed message");
           node.reportPeerViolation(peerId, "malformed-frame");
           return;
         }
         await node.processMessage(peerId, msg);
       })
-      .catch(err => {
+      .catch(() => {
         closed = true;
         node.disconnectPeer(peerId);
         ws.terminate();
-        console.error(`[Transport] ${peerId}: ${String(err)}`);
+        console.error("[Transport] Could not process peer message");
       })
       .finally(() => { queuedBytes -= frame.length; queuedMessages--; });
   });
 
   ws.on("close", () => { closed = true; node.disconnectPeer(peerId); });
-  ws.on("error", (err) => console.error(`[Transport] ${peerId}: socket error: ${String(err)}`));
+  ws.on("error", () => console.error("[Transport] Peer socket error"));
 
   node.connectPeer(conn);
   return conn;

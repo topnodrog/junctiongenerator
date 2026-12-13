@@ -194,7 +194,14 @@ An ordinary observer can instead run `npm run testnet:public` with the same
 `JGC_SEEDS`; it reports `"role": "back-checker"` and `"participating": false`.
 The status endpoint is loopback-only by default, so neither mode exposes
 private key material. On a non-loopback bind, `/status` is hidden — use
-`/explorer` instead.
+`/explorer` instead. The public response includes recent heights, hashes,
+receipt counts and issuance totals. A contribution key count cannot establish
+the number of people or machines. Keep private status, enrollment files and
+logs local. Peers can see connection metadata and public ledger addresses.
+
+To save a filtered snapshot run `npm run collect-soak-evidence` after building.
+This checks the local explorer by default. Use `-- --url https://your-seed.example/explorer`
+for a coordinated remote check. No endpoint or participant list is stored.
 
 The designated producer targets one block every ten minutes and includes signed
 pilot participation receipts. In the retired pilot a single anchor seed kept

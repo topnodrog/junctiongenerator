@@ -465,7 +465,7 @@ export class JGCNode extends EventEmitter {
     }
     this.replaying = false;
     const from = applyFromHeight > 1 ? ` (from snapshot @${applyFromHeight - 1}, applied ${applied} tail block(s))` : "";
-    console.log(`[Node] Replayed ${blocks.length} block(s) from ${this.config.dataDir} — tip height ${this.chain.tipHeight}${from}`);
+    console.log(`[Node] Replayed ${blocks.length} block(s) — tip height ${this.chain.tipHeight}${from}`);
   }
 
   /** Replace active chain state (tip, scalars, epoch accumulator, UTXO set) with a
@@ -509,12 +509,12 @@ export class JGCNode extends EventEmitter {
   connectPeer(peer: PeerConnection): boolean {
     if (this.peers.has(peer.info.peerId)) { peer.disconnect(); return false; }
     if (this.peers.size >= this.config.maxPeers) {
-      console.warn(`[Node] Max peers (${this.config.maxPeers}) reached — rejecting ${peer.info.address}`);
+      console.warn(`[Node] Max peers (${this.config.maxPeers}) reached`);
       peer.disconnect();
       return false;
     }
     if (!this.peerGuard.admit(peer.info.address, peer.info.inbound)) {
-      console.warn(`[Node] Peer guard rejected ${peer.info.address}`);
+      console.warn("[Node] Peer guard rejected connection");
       peer.disconnect();
       return false;
     }
@@ -600,7 +600,7 @@ export class JGCNode extends EventEmitter {
           clearTimeout(auth.timer);
         }
       } catch {
-        console.warn(`[Node] Disconnecting ${peerId}: invalid or replayed P2P message authentication`);
+        console.warn("[Node] Disconnecting peer after invalid or replayed P2P authentication");
         this.disconnectPeer(peerId);
         return;
       }
@@ -608,7 +608,7 @@ export class JGCNode extends EventEmitter {
 
     if (this.config.requireNetworkIdentity &&
         !peer.info.networkIdentityVerified && msg.type !== MT.VERSION) {
-      console.warn(`[Node] Disconnecting ${peerId}: chain data received before network identity`);
+      console.warn("[Node] Disconnecting peer for sending chain data before network identity");
       this.disconnectPeer(peerId);
       return;
     }
@@ -717,7 +717,7 @@ export class JGCNode extends EventEmitter {
       const reason = mismatches.length > 0
         ? `incompatible network identity (${mismatches.join(", ")})`
         : `missing network identity (${missing.join(", ")})`;
-      console.warn(`[Node] Disconnecting ${peer.info.peerId}: ${reason}`);
+      console.warn(`[Node] Disconnecting peer for ${reason}`);
       this.disconnectPeer(peer.info.peerId);
       this.emit("peer:incompatible", { peerId: peer.info.peerId, reason });
       return;
@@ -990,11 +990,6 @@ export class JGCNode extends EventEmitter {
     this.pendingProofs.push(contrib);
     this.emit("proof", contrib);
 
-    console.log(
-      `[Node] Compute proof from ${contrib.minerAddress.slice(0, 16)}…: ` +
-      `${contrib.proof.tflopsWeight} TFLOPS (${contrib.proof.circuitId})`
-    );
-
     // Relay proof to other peers so all nodes can include it in their block candidates.
     for (const [pid, p] of this.peers) {
       if (pid !== peer.info.peerId) {
@@ -1154,7 +1149,7 @@ export class JGCNode extends EventEmitter {
   private syncResponseDeadline(peer: PeerConnection): NodeJS.Timeout {
     const timer = setTimeout(() => {
       if (this.headerSync.get(peer)?.timer !== timer) return;
-      console.warn(`[Node] Disconnecting ${peer.info.peerId}: block sync timed out`);
+      console.warn("[Node] Disconnecting peer after block sync timeout");
       this.disconnectPeer(peer.info.peerId);
     }, this.config.peerSyncTimeoutMs ?? DEFAULT_PEER_SYNC_TIMEOUT_MS);
     timer.unref();

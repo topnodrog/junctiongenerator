@@ -45,7 +45,7 @@ What is true after this pass:
 | ID | Finding | Fix |
 | --- | --- | --- |
 | H-01 | Node status server reflected any `Origin` and emitted Private-Network-Access headers for it, letting an unrelated web page read a local node's private status. | Exact origin allowlist; PNA only for allowlisted origins on a loopback bind; `403` for unrecognized origins. `src/network/status-server.ts`, `src/tests/status-server-security.test.ts`. |
-| H-02 | Binding the status server to `0.0.0.0` (as the old seed deployments did) exposed `/status`, balances and producer diagnostics on the same port as the public explorer. | Private routes now return `404` on a non-loopback bind. Separate `JGC_PUBLIC_API_PORT` listener serves only `/healthz`, `/explorer`, `/balance`. Optional bearer token for explicitly exposed private status. |
+| H-02 | The old public listener exposed balances and producer diagnostics. | A separate public listener serves health and aggregate chain data only. Balance queries require loopback. Private status stays local by default. |
 | H-03 | Strict Groth16 verification had a mutable `CIRCUIT_REGISTRY` full of short placeholder points, with no release gate. | `src/crypto/proof-registry.ts` defines a full-length, ceremony-bound, externally reviewed registry manifest; `npm run proof:registry -- --check` fails while placeholders remain; the launcher refuses to start without a reviewed manifest. |
 | H-04 | A caller could pass an unsigned in-memory `mainnetReadiness` object to `JGCNode` and satisfy the guard. | `src/config/mainnet-launch-control.ts` requires an M-of-N Ed25519-signed, expiring, release-specific launch record bound to the evidence ledger, proof registry, artifact digest, compiled chain identity and genesis. |
 | M-05 | Worker API trusted any `https://*.vercel.app` origin. | Exact allowlist in `worker/cors.mjs`; preview origins are opt-in via `ALLOWED_PREVIEW_ORIGINS`. |
@@ -192,7 +192,7 @@ A permanently owner-only network is a canary. Calling it a decentralized value-b
 
 - Each operator owns their DNS zone, ACME certificate, host, data volume and backups.
 - Only TCP 80 (ACME) and 443 (WSS + narrow read API) are public. P2P `19444`, private status `7777` and public API `7778` stay on host loopback.
-- Caddy routes `/healthz`, `/explorer`, `/balance` and the P2P WebSocket; `/status` is explicitly `404`.
+- Caddy routes `/healthz`, aggregate `/explorer` and the P2P WebSocket. Both `/balance` and `/status` return `404`.
 - Monitoring is `monitor.mjs` from an independent machine via cron/systemd, writing local JSON. No cloud scheduler, object store, IAM role, metadata endpoint or hosted model.
 - Backups are local tar archives with SHA-256 checksums, stored off-host, with a tested restore. Cost control is a fixed host count in `inventory.json` plus provider billing alerts — no organization-wide API token.
 - See [`packages/jgc-node/deploy/selfhosted/README.md`](../../packages/jgc-node/deploy/selfhosted/README.md) for installation, verification, backup and teardown.

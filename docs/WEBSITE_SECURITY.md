@@ -51,10 +51,10 @@ cross-origin responses. `worker/cors.test.mjs` pins this behavior and runs in
 `website-ci.yml`. Preview origins must be configured in the hosting dashboard,
 never copied into Git with secrets.
 
-The node status server applies the same principle: `JGC_STATUS_ALLOWED_ORIGINS`
-is an exact allowlist, private-network-access preflights are answered only for
-allowlisted origins on a loopback bind, and `/status` is never served on a
-public bind. See [`docs/mainnet/NODE_SECURITY_REVIEW.md`](mainnet/NODE_SECURITY_REVIEW.md).
+The node grants no browser access to loopback or private routes. On a public
+bind, `JGC_STATUS_ALLOWED_ORIGINS` can opt in exact HTTPS origins for
+`/healthz` and the aggregate `/explorer` only. The self-hosted seed blocks
+`/status` and `/balance`. See the [node review](mainnet/NODE_SECURITY_REVIEW.md).
 
 ## Browser policy
 

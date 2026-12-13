@@ -77,4 +77,17 @@ describe("public soak evidence", () => {
     expect(() => parseExplorerEvidence({ network: TESTNET_NETWORK.chainId }))
       .toThrow("explorer.epoch must be a JSON object");
   });
+
+  test("persists only aggregate fields and rejects private strings in public slots", () => {
+    const testNode = node();
+    const clean = explorerSnapshot(testNode, new DesignatedBlockProducer(testNode));
+    const snapshot = parseExplorerEvidence({ ...clean, secret: "private",
+      epoch: { ...clean.epoch, participants: ["private"] }, producer: { lastError: "private" },
+      recentBlocks: clean.recentBlocks.map(b => ({ ...b, name: "private" })) });
+    expect(snapshot).toEqual(clean);
+    expect(() => parseExplorerEvidence({ ...snapshot, tipHash: "private" })).toThrow();
+    expect(() => parseExplorerEvidence({ ...snapshot, height: { address: "private" } })).toThrow();
+    snapshot.epoch.recordedParticipationWeight = 12;
+    expect(evaluateExplorerEvidence(snapshot).status).toBe("fail");
+  });
 });

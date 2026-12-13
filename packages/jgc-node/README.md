@@ -95,9 +95,8 @@ Both safe presets:
   contribution signatures and all other consensus checks;
 - stores chain data under `./data/testnet`;
 - listens for peers at `ws://127.0.0.1:19444`;
-- exposes the **private** operator status at `http://127.0.0.1:7777/status`
-  on loopback only, plus the narrow read-only `/healthz`, `/explorer` and
-  `/balance` routes;
+- keeps operator status and address queries on the private loopback listener.
+  Only `/healthz` and aggregate `/explorer` are public routes.
 - bind P2P and status to loopback, so they are not exposed to the internet;
 - identifies itself as `jgtc-testnet-v2` and rejects peers with a different
   genesis hash, consensus version, or proof mode before accepting chain data.
@@ -262,7 +261,7 @@ Environment-only settings (no CLI flag):
 ```text
 JGC_SEEDS                          comma-separated wss:// bootstrap URLs
 JGC_PUBLIC_API_HOST / _PORT        separate narrow public API listener
-JGC_STATUS_ALLOWED_ORIGINS         exact browser-origin allowlist
+JGC_STATUS_ALLOWED_ORIGINS         opt-in HTTPS origins for public aggregate routes
 JGC_STATUS_TOKEN                   bearer token for private /status
 JGC_ALLOW_PRIVATE_STATUS_ON_PUBLIC_BIND   true only with JGC_STATUS_TOKEN
 JGC_ADVERTISE_URL / JGC_PRODUCE / JGC_PARTICIPATE / JGC_BLOCK_INTERVAL_SEC
