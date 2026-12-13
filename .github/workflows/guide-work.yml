@@ -1,0 +1,95 @@
+name: Public guide search
+
+on:
+  push:
+    paths: &inputs
+      - "docs/mainnet/*.md"
+      - "packages/jgc-node/docs/*.md"
+      - "packages/jgc-node/scripts/guide-work*.mjs"
+      - "packages/jgc-node/src/broker/assigned-work.ts"
+      - "packages/jgc-node/src/miner/miner.ts"
+      - ".github/workflows/guide-work.yml"
+  pull_request:
+    paths: *inputs
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: packages/jgc-node
+
+jobs:
+  score:
+    name: Score / ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - &node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - &build
+        run: npm ci --ignore-scripts && npm run build
+      - run: node scripts/guide-work.mjs score
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: score-${{ runner.os }}-${{ github.run_attempt }}
+          path: packages/jgc-node/.tmp/guide-work/${{ runner.os }}.json
+          include-hidden-files: true
+          if-no-files-found: error
+
+  replay:
+    name: Replay scores and check isolated JGTC block
+    needs: score
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      digest: ${{ steps.result.outputs.digest }}
+    steps:
+      - *checkout
+      - *node
+      - *build
+      - run: node --test scripts/guide-work.test.mjs
+      - &scores
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: score-*-${{ github.run_attempt }}
+          merge-multiple: true
+          path: packages/jgc-node/.tmp/guide-work
+      - id: result
+        run: node scripts/guide-work.mjs combine
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: guide-results-${{ github.run_attempt }}
+          path: packages/jgc-node/.tmp/guide-work/guide-results.json
+          include-hidden-files: true
+          if-no-files-found: error
+
+  restart:
+    name: Guide result / ${{ needs.replay.outputs.digest }}
+    needs: replay
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - *checkout
+      - *node
+      - *build
+      - *scores
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: guide-results-${{ github.run_attempt }}
+          path: packages/jgc-node/.tmp/guide-work
+      - name: Recreate the block from both receipts and check offline restart
+        env:
+          RESULT_DIGEST: ${{ needs.replay.outputs.digest }}
+        run: node scripts/guide-work.mjs verify
