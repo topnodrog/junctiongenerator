@@ -25,6 +25,7 @@
 
 import { randomBytes } from "crypto";
 import { WebSocket, WebSocketServer } from "ws";
+import { lookupDiscoveredPeer } from "./discovery.js";
 import type { JGCNode, PeerConnection } from "./node.js";
 import { encodePeerMessage, decodePeerMessage } from "./wire.js";
 
@@ -36,6 +37,7 @@ import { encodePeerMessage, decodePeerMessage } from "./wire.js";
  * kill the connection (1009: message too big), which is the desired posture.
  */
 const MAX_FRAME_BYTES = 8 * 1024 * 1024;
+const outbound = { maxPayload: MAX_FRAME_BYTES, handshakeTimeout: 10_000, perMessageDeflate: false };
 export const MAX_QUEUED_PEER_BYTES = 16 * 1024 * 1024;
 export const MAX_QUEUED_PEER_MESSAGES = 128;
 /**
@@ -213,7 +215,7 @@ export function startP2PServer(
  */
 export function dialPeer(node: JGCNode, url: string): Promise<PeerConnection> {
   return new Promise((resolve, reject) => {
-    const ws = new WebSocket(url, { maxPayload: MAX_FRAME_BYTES });
+    const ws = new WebSocket(url, outbound);
     ws.on("open",  () => resolve(attachSocket(node, ws, url, false)));
     ws.on("error", reject);
   });
@@ -247,7 +249,7 @@ export function connectToPeers(
 
   const dial = (url: string): void => {
     if (stopped) return;
-    const ws = new WebSocket(url, { maxPayload: MAX_FRAME_BYTES });
+    const ws = new WebSocket(url, outbound);
     sockets.add(ws);
     ws.on("open",  () => { if (stopped) ws.terminate(); else attachSocket(node, ws, url, false); });
     ws.on("error", () => { /* a "close" follows; reconnect is handled there */ });
@@ -298,7 +300,8 @@ export function maintainPeers(
   const dial = (url: string, isSeed: boolean): void => {
     if (stopped || dialing.has(url)) return;
     dialing.add(url);
-    const ws = new WebSocket(url, { maxPayload: MAX_FRAME_BYTES });
+    const options = isSeed ? outbound : { ...outbound, lookup: lookupDiscoveredPeer };
+    const ws = new WebSocket(url, options);
     sockets.add(ws);
     ws.on("open",  () => { if (stopped) ws.terminate(); else attachSocket(node, ws, url, false); });
     ws.on("error", () => { /* "close" follows */ });
@@ -314,7 +317,7 @@ export function maintainPeers(
   const fillOnce = (): void => {
     if (stopped || node.peerCount() >= maxOutbound) return;
     for (const url of node.getDialCandidates()) {
-      if (node.peerCount() >= maxOutbound) break;
+      if (sockets.size >= maxOutbound || node.peerCount() >= maxOutbound) break;
       if (!dialing.has(url)) dial(url, false);
     }
   };

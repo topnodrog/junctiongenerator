@@ -119,6 +119,26 @@ describe("public-testnet compatibility handshake", () => {
     expect(mismatchPeer.sent.some(message => message.type === MT.GETHEADERS)).toBe(false);
   });
 
+  test("a seed-only observer syncs without requesting, retaining or sending addresses", async () => {
+    const node = new JGCNode({ ...testnetConfig(), seedOnly: true, advertiseUrl: "wss://self.example.test" },
+      createNetworkGenesis(TESTNET_NETWORK));
+    const { conn, sent } = makePeer("seed", "127.0.0.1:20005");
+    node.connectPeer(conn);
+    expect(node.getChainInfo().peerCount).toBe(0);
+    try {
+      await node.processMessage("seed", makeMessage(MT.VERSION, {
+        ...matchingIdentity(), startHeight: 2, listenUrl: "wss://seed.example.test",
+      }));
+      await node.processMessage("seed", makeMessage(MT.ADDR, { addrs: ["wss://another.example.test"] }));
+      await node.processMessage("seed", makeMessage(MT.GETADDR, {}));
+      expect(node.getChainInfo().peerCount).toBe(1);
+      expect(node.getKnownAddresses()).toEqual([]);
+      expect(conn.info.advertisedUrl).toBeUndefined();
+      expect(sent.map(m => m.type)).toEqual([MT.VERSION, MT.VERACK, MT.GETHEADERS]);
+      expect(JSON.stringify(sent, (_key, v) => typeof v === "bigint" ? String(v) : v)).not.toContain("example.test");
+    } finally { node.disconnectPeer("seed"); }
+  });
+
   test("accepts an exact identity and completes the handshake", async () => {
     const node = new JGCNode(testnetConfig(), createNetworkGenesis(TESTNET_NETWORK));
     const { conn, sent } = makePeer("peer-ok", "127.0.0.1:20004");

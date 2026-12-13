@@ -27,6 +27,7 @@
 
 import { EventEmitter } from "events";
 import { AuthSession } from "./auth-session.js";
+import { discoveryAddress } from "./discovery.js";
 import {
   peerMessageSignatureHash,
 } from "./wire.js";
@@ -674,11 +675,11 @@ export class JGCNode extends EventEmitter {
         break;
 
       case MT.GETADDR:
-        await this.handleGetAddr(peer);
+        if (!this.config.seedOnly) await this.handleGetAddr(peer);
         break;
 
       case MT.ADDR:
-        await this.handleAddr(peer, msg.payload as { addrs: string[] });
+        if (!this.config.seedOnly) await this.handleAddr(peer, msg.payload as { addrs: string[] });
         break;
 
       case MT.VERACK:
@@ -689,7 +690,7 @@ export class JGCNode extends EventEmitter {
         break;
 
       default:
-        console.debug(`[Node] Unknown message type ${msg.type} from peer ${peerId}`);
+        console.debug("[Node] Unknown peer message type");
     }
   }
 
@@ -731,7 +732,7 @@ export class JGCNode extends EventEmitter {
 
     // Discovery: record the peer's self-advertised dialable URL and ask it for the
     // addresses it knows, so the network can form without a central seed.
-    if (payload.listenUrl) {
+    if (this.canShareAddress(payload.listenUrl)) {
       peer.info.advertisedUrl = payload.listenUrl;
     }
 
@@ -740,8 +741,10 @@ export class JGCNode extends EventEmitter {
   }
 
   private async beginPeerSync(peer: PeerConnection): Promise<void> {
-    if (peer.info.advertisedUrl) this.addAddr(peer.info.advertisedUrl);
-    await peer.send(this.buildMessage(MT.GETADDR, {}));
+    if (!this.config.seedOnly) {
+      if (peer.info.advertisedUrl) this.addAddr(peer.info.advertisedUrl);
+      await peer.send(this.buildMessage(MT.GETADDR, {}));
+    }
 
     // If peer is ahead of us, request headers (headers-first sync).
     if (peer.info.startHeight > this.chain.tipHeight && !this.headerSync.has(peer)) {
@@ -757,8 +760,9 @@ export class JGCNode extends EventEmitter {
 
   /** Learn advertised peer addresses and gossip genuinely-new ones onward. */
   private async handleAddr(peer: PeerConnection, payload: { addrs: string[] }): Promise<void> {
+    if (!Array.isArray(payload?.addrs)) return;
     const fresh: string[] = [];
-    for (const url of (payload.addrs ?? []).slice(0, MAX_ADDR_PER_MESSAGE)) {
+    for (const url of payload.addrs.slice(0, MAX_ADDR_PER_MESSAGE)) {
       if (this.addAddr(url)) fresh.push(url);
     }
     if (fresh.length === 0) return;
@@ -1565,7 +1569,7 @@ export class JGCNode extends EventEmitter {
       userAgent:   "/JGCNode:0.1.0/",
       startHeight: this.chain.tipHeight,
       bestBlock:   this.chain.tipHash,
-      listenUrl:   this.config.advertiseUrl,  // self-advertise for peer discovery
+      listenUrl:   this.canShareAddress(this.config.advertiseUrl) ? this.config.advertiseUrl : undefined,
       chainId:     this.config.chainId ?? "jgc-development",
       genesisHash: hashBlockHeader(this.genesis.header),
       consensusVersion: this.config.consensusVersion ?? this.genesis.header.version,
@@ -1578,11 +1582,14 @@ export class JGCNode extends EventEmitter {
   // BITCOIN ANALOG: addrman (CAddrMan) + GETADDR/ADDR
   // ─────────────────────────────────────────────────────────────────────────
 
+  private canShareAddress(value: unknown): value is string {
+    return !this.config.seedOnly && discoveryAddress(value, !this.config.chainId && !this.config.requireNetworkIdentity);
+  }
+
   /** Record a dialable peer URL. Ignores our own advertised URL and malformed
    *  entries; evicts the oldest when the book is full. Returns true if newly added. */
   private addAddr(url: string): boolean {
-    if (!url || url === this.config.advertiseUrl) return false;
-    if (!/^wss?:\/\/[^\s]+$/.test(url)) return false;
+    if (url === this.config.advertiseUrl || !this.canShareAddress(url)) return false;
     const known = this.addrBook.has(url);
     this.addrBook.set(url, Math.floor(Date.now() / 1000));
     if (!known && this.addrBook.size > MAX_ADDR_BOOK) {
@@ -1722,7 +1729,9 @@ export class JGCNode extends EventEmitter {
     return {
       tipHash:       this.chain.tipHash,
       tipHeight:     this.chain.tipHeight,
-      peerCount:     this.peers.size,
+      // A socket alone cannot establish that the observer joined this network.
+      peerCount: [...this.peers.values()].filter(({ info }) => info.networkIdentityVerified &&
+        (!this.peerAuthenticationRequired || info.authenticatedPublicKey)).length,
       pendingProofs: this.pendingProofs.length,
       mempoolSize:   this.mempool.size,
     };

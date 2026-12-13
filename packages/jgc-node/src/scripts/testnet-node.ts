@@ -88,6 +88,7 @@ async function main(): Promise<void> {
     junctionGeneratorMode: false,
     dataDir: opts.dataDir,
     advertiseUrl: opts.advertiseUrl,
+    seedOnly: argv.includes("--seed-only") || !opts.advertiseUrl,
     chainId: TESTNET_NETWORK.chainId,
     consensusVersion: TESTNET_NETWORK.consensusVersion,
     proofMode: TESTNET_NETWORK.proofMode,
@@ -115,7 +116,7 @@ async function main(): Promise<void> {
 
   try {
     p2p = await startP2PServer(node, opts.port, opts.host);
-    links = argv.includes("--seed-only")
+    links = config.seedOnly
       ? connectToPeers(node, opts.seeds)
       : maintainPeers(node, opts.seeds, { maxOutbound: 8 });
     status = await startStatusServer((): NodeStatus => {
@@ -169,7 +170,8 @@ async function main(): Promise<void> {
     console.log(`[testnet] network: ${TESTNET_NETWORK.chainId} (${TESTNET_NETWORK.proofMode})`);
     console.log(`[testnet] genesis: ${genesisHash}`);
     console.log(`[testnet] P2P port ${p2p.port}, ${opts.seeds.length} configured seeds`);
-    console.log(`[testnet] Status port ${status.port}, explorer port ${publicApi?.port ?? status.port}`);
+    // Observer acceptance discovers its OS-assigned port from this loopback-only line.
+    if (status.host === "127.0.0.1") console.log(`[testnet] status:  http://127.0.0.1:${status.port}/status`);
     console.log(`[testnet] role:    ${opts.produce ? `designated producer (${opts.blockIntervalSec}s interval)` : participant ? "participant" : "validator/back-checker"}`);
     if (opts.produce) producer.start();
     participant?.start();

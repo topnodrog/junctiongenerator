@@ -2,8 +2,12 @@ name: Provider-neutral infrastructure and launch gate
 
 on:
   push:
-    paths:
+    paths: &paths
       - "packages/jgc-node/deploy/selfhosted/**"
+      - "packages/jgc-node/scripts/check-observer-sync*.mjs"
+      - "packages/jgc-node/src/network/**"
+      - "packages/jgc-node/src/ops/soak-evidence.ts"
+      - "packages/jgc-node/src/config/testnet-options.ts"
       - "packages/jgc-node/scripts/infra-guard.mjs"
       - "packages/jgc-node/scripts/windows/**"
       - "packages/jgc-node/src/scripts/**"
@@ -23,26 +27,7 @@ on:
       - ".github/ISSUE_TEMPLATE/**"
       - ".github/workflows/infra-guard.yml"
   pull_request:
-    paths:
-      - "packages/jgc-node/deploy/selfhosted/**"
-      - "packages/jgc-node/scripts/infra-guard.mjs"
-      - "packages/jgc-node/scripts/windows/**"
-      - "packages/jgc-node/src/scripts/**"
-      - "packages/jgc-node/package.json"
-      - "packages/jgc-node/compose.runner.yml"
-      - "packages/jgc-node/scripts/stage-runner-release.mjs"
-      - "packages/jgc-node/scripts/mainnet-launch.mjs"
-      - "packages/jgc-node/scripts/gate-status.mjs"
-      - "packages/jgc-node/scripts/proof-registry-check.mjs"
-      - "packages/jgc-node/src/config/gate-artifacts.ts"
-      - "packages/jgc-node/src/config/mainnet-readiness.ts"
-      - "packages/jgc-node/src/config/mainnet-launch-control.ts"
-      - "packages/jgc-node/src/crypto/proof-registry.ts"
-      - "docs/mainnet/**"
-      - "docs/public/**"
-      - "SECURITY.md"
-      - ".github/ISSUE_TEMPLATE/**"
-      - ".github/workflows/infra-guard.yml"
+    paths: *paths
   workflow_dispatch:
     inputs:
       test_height:
@@ -86,6 +71,8 @@ jobs:
         run: node scripts/infra-guard.mjs
       - name: Provider-neutral monitor tests
         run: node --test deploy/selfhosted/monitor.test.mjs
+      - name: Single-host WSS rehearsal with a disposable certificate and signed test block
+        run: node --test scripts/check-observer-sync.test.mjs
       - name: Proof registry is still blocked
         run: node scripts/proof-registry-check.mjs --assert-blocked
       - name: Gate evidence status (published to the CI summary)
@@ -99,7 +86,7 @@ jobs:
 
   coordinated-observer:
     if: github.event_name == 'workflow_dispatch' && inputs.test_height != '' && inputs.windows_draft == ''
-    name: Independent volunteer observer
+    name: Coordinated hosted observer
     runs-on: ubuntu-latest
     timeout-minutes: 45
     defaults:
@@ -119,7 +106,7 @@ jobs:
           JGTC_TEST_SEED: ${{ secrets.JGTC_OBSERVER_TEST_URL }}
           JGTC_TEST_HEIGHT: ${{ inputs.test_height }}
           JGTC_TEST_HASH: ${{ inputs.test_hash }}
-        run: bash scripts/check-observer-sync.sh
+        run: node scripts/check-observer-sync.mjs
 
   windows-release-observer:
     if: github.event_name == 'workflow_dispatch' && inputs.windows_draft != ''

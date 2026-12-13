@@ -106,6 +106,10 @@ describe("bootstrap URL validation", () => {
     "http://seed.example.test",
     "https://seed.example.test",
     "ws://public-seed.example.net",
+    "ws://10.hidden.example.test",
+    "ws://[2001:db8::2]",
+    "wss://seed.example.test/peer#",
+    "wss://seed.example.test/?",
     "wss://user:password@seed.example.test",
     "wss://seed.example.test/?token=abc",
     "wss://seed.example.test/#fragment",
@@ -117,7 +121,7 @@ describe("bootstrap URL validation", () => {
   it("rejects cleartext public seeds, duplicate seeds, and seed floods", () => {
     expect(() => parseTestnetOptions([], { JGC_SEEDS: "ws://seed.example.net" })).toThrow(/cleartext/);
     expect(() => parseTestnetOptions([], {
-      JGC_SEEDS: "wss://a.example.test,wss://a.example.test",
+      JGC_SEEDS: "wss://a.example.test,wss://A.example.test:443/",
     })).toThrow(/duplicate/);
     expect(() => parseTestnetOptions([], {
       JGC_SEEDS: Array.from({ length: 33 }, (_, i) => `wss://s${i}.example.test`).join(","),
