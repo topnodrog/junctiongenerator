@@ -78,11 +78,14 @@ test("validates operator-facing release metadata", () => {
       network: "jgtc-testnet-v2",
       genesisHash: "aa".repeat(32),
       proofMode: "simnet-receipts-v1",
-      seeds: ["wss://seed.example"],
+      bootstrap: "operator-supplied",
     }, collectReleaseFiles(root));
     assert.doesNotThrow(() => validateReleaseManifestMetadata(manifest, root));
     assert.throws(() => validateReleaseManifestMetadata({ ...manifest, version: "9.9.9" }, root), /does not match package.json/);
-    assert.throws(() => validateReleaseManifestMetadata({ ...manifest, seeds: ["http://seed.example"] }, root), /seeds are malformed/);
+    assert.throws(() => validateReleaseManifestMetadata({ ...manifest, bootstrap: undefined }, root), /runtime/);
+    for (const seeds of [[], ["wss://seed.example"], ["http://seed.example"]]) {
+      assert.throws(() => validateReleaseManifestMetadata({ ...manifest, seeds }, root), /runtime/);
+    }
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

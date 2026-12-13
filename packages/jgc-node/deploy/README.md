@@ -3,8 +3,10 @@
 > **Do not use this path for new deployments.** As of 2026-11-02 the active
 > deployment kit is [`selfhosted/README.md`](selfhosted/README.md): three
 > independently operated seeds on owner-controlled hardware or non-Google,
-> non-Fly VPS providers. `google/`, `fly/`, `monitor/` and the scheduled
-> Fly cost-guard workflow are retained only as historical research material.
+> non-Fly VPS providers. `google/`, `fly/` and `monitor/` are historical material.
+> The scheduled cost check is retired. The [old pilot tools](https://github.com/topnodrog/junctiongenerator/tree/e6aa4c8e9195a5d9fcb2fb20c31fc2445cb04a4d/packages/jgc-node)
+> remain in Git history. New bundles omit their cloud commands, address-linked
+> heartbeat uploader and scheduled recorder installer.
 > No workflow, release bundle or runner script depends on them, and
 > `npm run infra:guard` rejects their CLIs, hostnames and credentials in the
 > active kit. The text below describes the retired 2026 pilot verbatim.

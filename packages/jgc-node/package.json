@@ -61,8 +61,6 @@
     "node-status": "node dist/scripts/node-status-server.js",
     "windows:install": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/windows/Install-JgcNodeStartup.ps1",
     "windows:uninstall": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/windows/Uninstall-JgcNodeStartup.ps1",
-    "fly-cost-guard": "node dist/scripts/fly-cost-guard.js",
-    "collect-pilot-evidence": "node dist/scripts/collect-pilot-evidence.js",
     "collect-soak-evidence": "node dist/scripts/collect-soak-evidence.js",
     "pilot-readiness": "node dist/scripts/pilot-readiness.js",
     "public-seed-probe": "node dist/scripts/public-seed-probe.js",

@@ -20,7 +20,7 @@ const {buildReleaseManifest, collectReleaseFiles} = await import(process.argv[1]
 const dir = process.argv[2];
 const fields = {artifact: basename(dir), version: '0.1.0', commit: 'a'.repeat(40),
     network: 'jgtc-testnet-v2', genesisHash: 'b'.repeat(64),
-    proofMode: 'simnet-receipts-v1', seeds: ['wss://fixture.invalid']};
+    proofMode: 'simnet-receipts-v1', bootstrap: 'operator-supplied'};
 writeFileSync(join(dir, 'RELEASE-MANIFEST.json'),
     JSON.stringify(buildReleaseManifest(fields, collectReleaseFiles(dir))));
 """
@@ -61,6 +61,20 @@ def generate(script, bundle, output, check=True):
 
 
 class ReleaseArtifacts(unittest.TestCase):
+    def test_rejects_local_builds_and_embedded_peers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            bundle = fixture(directory)
+            manifest = bundle / "RELEASE-MANIFEST.json"
+            fields = json.loads(manifest.read_bytes())
+            for change in [{"commit": "working-tree"}, {"seeds": ["wss://fixture.invalid"]}]:
+                manifest.write_bytes(json.dumps(fields | change).encode())
+                output = directory / "runner.zip"
+                failure = generate("archive-runner-release.py", bundle, output, check=False)
+                self.assertNotEqual(failure.returncode, 0)
+                self.assertIn("source commit" if "commit" in change else "runtime", failure.stderr)
+                self.assertFalse(output.exists())
+
     def test_archive_ignores_order_and_mtime_and_rejects_changed_content(self):
         with tempfile.TemporaryDirectory() as tmp:
             directory = Path(tmp)

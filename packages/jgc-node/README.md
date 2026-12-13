@@ -109,10 +109,10 @@ non-loopback status bind, `/status` is deliberately hidden; use `/explorer`.
 ### Windows automatic startup and desktop switch
 
 On Windows, install an automatic sign-in task and a branded desktop on/off
-switch with:
+switch only after replacing this placeholder with a trusted operator’s WSS address.
 
 ```text
-npm run windows:install
+npm run windows:install -- -Seeds wss://your-operator.example
 ```
 
 The installer uses the active supported Node.js executable, builds the node,

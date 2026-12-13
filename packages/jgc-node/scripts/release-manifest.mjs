@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { basename, join, relative, sep } from "node:path";
 
-export const RELEASE_MANIFEST_VERSION = 1;
+export const RELEASE_MANIFEST_VERSION = 2;
 const MANIFEST_NAME = "RELEASE-MANIFEST.json";
 const FORBIDDEN_PATH = /(?:^|\/)(?:data|testnet-data|node_modules|\.git)(?:\/|$)|(?:^|\/)(?:\.env(?:\.|$)|.*\.keystore\.json$)/i;
 
@@ -101,8 +101,8 @@ export function validateReleaseManifestMetadata(manifest, bundleRoot) {
     throw new Error("release manifest genesis hash is malformed");
   }
   if (typeof manifest.proofMode !== "string" || manifest.proofMode.length === 0) throw new Error("release manifest proof mode is missing");
-  if (!Array.isArray(manifest.seeds) || manifest.seeds.length === 0 || manifest.seeds.some(seed => typeof seed !== "string" || !/^wss:\/\/[^\s]+$/.test(seed))) {
-    throw new Error("release manifest seeds are malformed");
+  if (manifest.bootstrap !== "operator-supplied" || "seeds" in manifest) {
+    throw new Error("release peers must be supplied at runtime");
   }
   return manifest;
 }

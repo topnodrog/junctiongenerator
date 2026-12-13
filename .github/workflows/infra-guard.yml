@@ -5,6 +5,11 @@ on:
     paths:
       - "packages/jgc-node/deploy/selfhosted/**"
       - "packages/jgc-node/scripts/infra-guard.mjs"
+      - "packages/jgc-node/scripts/windows/**"
+      - "packages/jgc-node/src/scripts/**"
+      - "packages/jgc-node/package.json"
+      - "packages/jgc-node/compose.runner.yml"
+      - "packages/jgc-node/scripts/stage-runner-release.mjs"
       - "packages/jgc-node/scripts/mainnet-launch.mjs"
       - "packages/jgc-node/scripts/gate-status.mjs"
       - "packages/jgc-node/scripts/proof-registry-check.mjs"
@@ -21,6 +26,11 @@ on:
     paths:
       - "packages/jgc-node/deploy/selfhosted/**"
       - "packages/jgc-node/scripts/infra-guard.mjs"
+      - "packages/jgc-node/scripts/windows/**"
+      - "packages/jgc-node/src/scripts/**"
+      - "packages/jgc-node/package.json"
+      - "packages/jgc-node/compose.runner.yml"
+      - "packages/jgc-node/scripts/stage-runner-release.mjs"
       - "packages/jgc-node/scripts/mainnet-launch.mjs"
       - "packages/jgc-node/scripts/gate-status.mjs"
       - "packages/jgc-node/scripts/proof-registry-check.mjs"

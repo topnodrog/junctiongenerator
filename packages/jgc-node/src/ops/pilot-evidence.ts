@@ -1,5 +1,4 @@
-import { execFile } from "child_process";
-import { connect as connectTls } from "tls";
+// Historical snapshot model. Callers supply data readers. No live cloud or participant access.
 import type { PilotReadinessSnapshot, SeedTelemetry } from "./pilot-readiness.js";
 
 export interface SeedAttestation {
@@ -68,8 +67,8 @@ export interface PilotEvidenceOptions {
   googleDataDisk?: string;
   flyApp?: string;
   flyVolumeId: string;
-  seedAUrl?: string;
-  seedBUrl?: string;
+  seedAUrl: string;
+  seedBUrl: string;
   commandTimeoutMs?: number;
   tlsTimeoutMs?: number;
 }
@@ -82,8 +81,6 @@ export type CommandRunner = (
 
 export type CertificateExpiryReader = (url: string, timeoutMs: number) => Promise<string>;
 
-const DEFAULT_SEED_A_URL = "wss://seed-a.junctiongenerator.net";
-const DEFAULT_SEED_B_URL = "wss://jgc-testnet-seed-b.fly.dev";
 const FLY_STATUS_COMMAND = "node -e fetch(String.fromCharCode(104,116,116,112,58,47,47,49,50,55,46,48,46,48,46,49,58,55,55,55,55,47,115,116,97,116,117,115)).then(r=>r.text()).then(console.log)";
 
 export function windowsCommandArguments(command: string, args: string[]): string[] {
@@ -93,67 +90,6 @@ export function windowsCommandArguments(command: string, args: string[]): string
     /[\s"]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
   return ["/d", "/s", "/c", [command, ...args.map(quote)].join(" ")];
 }
-
-export const runCommand: CommandRunner = (command, args, timeoutMs) =>
-  new Promise((resolve, reject) => {
-    let executable = command;
-    let executableArgs = args;
-    if (process.platform === "win32" && command.toLowerCase().endsWith(".cmd")) {
-      try {
-        executableArgs = windowsCommandArguments(command, args);
-      } catch (error) {
-        reject(error);
-        return;
-      }
-      executable = process.env.ComSpec ?? "cmd.exe";
-    }
-    execFile(
-      executable,
-      executableArgs,
-      { encoding: "utf8", maxBuffer: 1024 * 1024, timeout: timeoutMs, windowsHide: true },
-      (error, stdout, stderr) => {
-        if (error) {
-          const detail = String(stderr).trim();
-          const flyWindowsHandleWarning = process.platform === "win32" &&
-            String(stdout).trim().length > 0 &&
-            detail.split(/\r?\n/).every(line => line.trim() === "Error: The handle is invalid.");
-          if (flyWindowsHandleWarning) {
-            resolve(String(stdout).trim());
-            return;
-          }
-          reject(new Error(detail ? `${command} failed: ${detail}` : `${command} failed: ${error.message}`));
-          return;
-        }
-        resolve(String(stdout).trim());
-      },
-    );
-  });
-
-export const readCertificateExpiry: CertificateExpiryReader = (url, timeoutMs) => {
-  const parsed = new URL(url);
-  const port = parsed.port ? Number(parsed.port) : 443;
-  return new Promise((resolve, reject) => {
-    const socket = connectTls({
-      host: parsed.hostname,
-      port,
-      servername: parsed.hostname,
-      rejectUnauthorized: true,
-    });
-    socket.setTimeout(timeoutMs);
-    socket.once("secureConnect", () => {
-      const certificate = socket.getPeerCertificate();
-      socket.end();
-      const expiry = Date.parse(certificate.valid_to);
-      if (!certificate.valid_to || !Number.isFinite(expiry)) {
-        reject(new Error(`${parsed.hostname} did not present a valid certificate expiry`));
-        return;
-      }
-      resolve(new Date(expiry).toISOString());
-    });
-    socket.once("timeout", () => socket.destroy(new Error(`TLS timeout after ${timeoutMs}ms`)));
-    socket.once("error", reject);
-  });
-};
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -235,16 +171,15 @@ function collectionErrors(results: Array<[string, PromiseSettledResult<unknown>]
 export async function collectPilotEvidence(
   options: PilotEvidenceOptions,
   attestations: PilotEvidenceAttestations,
-  runner: CommandRunner = runCommand,
-  certificateReader: CertificateExpiryReader = readCertificateExpiry,
+  runner: CommandRunner,
+  certificateReader: CertificateExpiryReader,
   now: () => Date = () => new Date(),
 ): Promise<PilotReadinessSnapshot> {
   const googleZone = options.googleZone ?? "us-east1-b";
   const googleInstance = options.googleInstance ?? "jgc-seed-a";
   const googleDataDisk = options.googleDataDisk ?? "jgc-seed-a-data";
   const flyApp = options.flyApp ?? "jgc-testnet-seed-b";
-  const seedAUrl = options.seedAUrl ?? DEFAULT_SEED_A_URL;
-  const seedBUrl = options.seedBUrl ?? DEFAULT_SEED_B_URL;
+  const { seedAUrl, seedBUrl } = options;
   const commandTimeoutMs = options.commandTimeoutMs ?? 60_000;
   const tlsTimeoutMs = options.tlsTimeoutMs ?? 15_000;
   const gcloudCommand = process.platform === "win32" ? "gcloud.cmd" : "gcloud";

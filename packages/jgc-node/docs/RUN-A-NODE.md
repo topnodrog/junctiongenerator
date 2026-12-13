@@ -145,12 +145,23 @@ and [review pack](../../../docs/mainnet/REVIEW_PACK.md) instead.
 On Windows, if PowerShell says that `npm.ps1` cannot be loaded because script
 execution is disabled, use `npm.cmd` wherever this guide invokes `npm`.
 
+### Check a proposed seed
+
+Use an address the operator has agreed to test. After building, run
+`npm run public-seed-probe -- --seed WSS_ADDRESS`. There are no default
+peers. This checks the WSS handshake only. The aggregate result contains no
+addresses. The operator can see incoming connections. Never put a token or
+personal identifier in a test URL. Separate tests must verify chain identity,
+sync from genesis, offline restart and reconnection.
+
 ### Start automatically on Windows
 
-From `packages/jgc-node`, run:
+Only install a persistent participant if you have a trusted operator’s WSS
+address. Replace the placeholder below with that verified address. The
+installer has no default peers. A temporary observer needs no startup task.
 
 ```text
-npm run windows:install
+npm run windows:install -- -Seeds wss://your-operator.example
 ```
 
 This builds the node with the active supported Node.js executable, registers a
@@ -159,12 +170,8 @@ starts the node now, and creates a branded `JGC Node On-Off` shortcut on the
 desktop. The task runs with normal user permissions and keeps the status and
 peer ports bound to loopback unless you explicitly change the node configuration.
 
-For an owner rehearsal, install the address-bound participant-recorder
-configuration provided by the monitor on every participating computer. Confirm
-the local status address before accepting the configuration: it must be that
-machine's intended `1QGC...` address. A recorder uploads only sanitized status;
-it does not start, stop, or modify the node. Never enroll a machine you suspect
-is compromised—rebuild and independently check it first.
+Keep private status, URLs and raw recorder output on the machine. The retired
+cloud recorder is not part of the current deployment.
 
 Use the desktop shortcut to switch the node off or on. Off disables the task so
 it remains off after a restart; on re-enables automatic startup and launches the
