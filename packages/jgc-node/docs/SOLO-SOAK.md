@@ -29,6 +29,18 @@ The JSON records the clock mode, genesis hash, elapsed time, split and isolated 
 
 This is an accelerated, single-host simnet rehearsal with simulated work and zero-value transactions. The mainnet soak gate still requires release-specific real-cadence observations, restart and restore drills, reorg evidence and independent hosts. The rehearsal uses no wallet or public seed.
 
+## December 13 wall-clock failure
+
+The five-node, 100,000-block attempt at `56be77b263dab9a5ffa0c043691bfadd8887019e` ran from 08:40:34 to 09:34:33 UTC on one Windows host. The last accepted height was 6,048. The next block failed normal consensus with `INSUFFICIENT_TFLOPS`. The two simulated contributors supplied 1,050 against a decoded target of 3,999.997952. No split, reconnect or completion is claimed.
+
+| Retarget height | Observed interval in seconds | Next target, rounded |
+| ---: | ---: | ---: |
+| 2,016 | 16,016,311 | 250 |
+| 4,032 | 1,085 | 1,000 |
+| 6,048 | 1,077 | 4,000 |
+
+The reference window is 1,209,600 seconds. Fast production repeatedly increased difficulty. The local log SHA-256 is `03232c445427eff2ad88379256ae5afdf34bb11f53c1d47c3b7a95568c8b2b3a`. It contains local paths and simulated identities and stays private. This digest is a comparison point for the operator. The failure can be tested with the wall-clock command above. Exact header hashes and measured intervals vary.
+
 ## Measured default run
 
 On December 6, 2026, five local nodes produced 1,000 simnet blocks in 593.519 seconds. The isolated tail stayed at block 500 with zero peers and retained the split hash `8c5489d551908a0e524992f00abf11d201dda0d844871bb3d586d3703189a510`. After reconnection, all five reported block 1,000 with hash `817729c76822bac7581cf15a6d39ba8070ad3661750eeb3fe3632eef5094eff9`. The operator's saved `.tmp/solo-soak/merged-1000.json` has SHA-256 `c218e2d7d25ed3789a282f305e98dc5bd1246cfe77a7f3eab1129f940ac32983`.
