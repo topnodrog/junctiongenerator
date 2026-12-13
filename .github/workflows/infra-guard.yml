@@ -8,6 +8,8 @@ on:
       - "packages/jgc-node/scripts/mainnet-launch.mjs"
       - "packages/jgc-node/scripts/gate-status.mjs"
       - "packages/jgc-node/scripts/proof-registry-check.mjs"
+      - "packages/jgc-node/src/config/gate-artifacts.ts"
+      - "packages/jgc-node/src/config/mainnet-readiness.ts"
       - "packages/jgc-node/src/config/mainnet-launch-control.ts"
       - "packages/jgc-node/src/crypto/proof-registry.ts"
       - "docs/mainnet/**"
@@ -22,6 +24,8 @@ on:
       - "packages/jgc-node/scripts/mainnet-launch.mjs"
       - "packages/jgc-node/scripts/gate-status.mjs"
       - "packages/jgc-node/scripts/proof-registry-check.mjs"
+      - "packages/jgc-node/src/config/gate-artifacts.ts"
+      - "packages/jgc-node/src/config/mainnet-readiness.ts"
       - "packages/jgc-node/src/config/mainnet-launch-control.ts"
       - "packages/jgc-node/src/crypto/proof-registry.ts"
       - "docs/mainnet/**"
@@ -78,7 +82,7 @@ jobs:
         run: |
           echo '## Mainnet gate status' >> "$GITHUB_STEP_SUMMARY"
           echo '```json' >> "$GITHUB_STEP_SUMMARY"
-          node scripts/gate-status.mjs >> "$GITHUB_STEP_SUMMARY"
+          node scripts/gate-status.mjs --check-snapshot >> "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
       - name: Value-bearing mainnet launch remains blocked
         run: node scripts/mainnet-launch.mjs --assert-blocked

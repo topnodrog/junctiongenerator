@@ -1,5 +1,8 @@
-import { describe, expect, it } from "@jest/globals";
-import { generateKeyPairSync } from "crypto";
+import { afterAll, beforeEach, describe, expect, it, jest } from "@jest/globals";
+import { createHash, generateKeyPairSync } from "node:crypto";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   evaluateGateLedger,
   evaluateLaunchPolicy,
@@ -21,6 +24,10 @@ import { evaluateProofRegistryManifest } from "../crypto/proof-registry.js";
 const COMMIT = "a".repeat(40);
 const SHA = "b".repeat(64);
 const NOW = Date.UTC(2027, 0, 25, 12, 0, 0);
+const ciRun = "https://github.com/topnodrog/junctiongenerator/actions/runs/42/attempts/1";
+const evidenceRoot = mkdtempSync(join(tmpdir(), "jg-gate-test-"));
+afterAll(() => rmSync(evidenceRoot, { recursive: true, force: true }));
+const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 
 interface TestKey extends TrustedKey { privateKeyPem: string }
 
@@ -43,7 +50,9 @@ const policy: LaunchPolicy = {
   network: MAINNET_NETWORK.chainId,
   threshold: 2,
   minIndependentReviewers: 1,
-  trustedKeys: [releaseA, releaseB, reviewer],
+  trustedKeys: [releaseA, releaseB, reviewer, secondReviewer].map(
+    ({ keyId, role, publicKeyPem, fingerprint }) => ({ keyId, role, publicKeyPem, fingerprint,
+      organization: role === "release-signer" ? "test-project" : keyId })),
 };
 
 const g1 = "0x" + "a1".repeat(64);
@@ -58,11 +67,11 @@ function proofRegistry() {
       proofMode: MAINNET_NETWORK.proofMode,
     },
     ceremony: {
-      id: "jgc-ceremony-2027-01", transcriptSha256: SHA,
+      id: "jgc-ceremony-2027-01", transcriptSha256: hash("proofSystem/ceremony-transcript"),
       participants: ["a", "b", "c"], completedAt: "2027-01-10T12:00:00Z",
     },
     review: {
-      status: "no-unresolved-high-or-critical", reportSha256: SHA,
+      status: "no-unresolved-high-or-critical", reportSha256: hash("proofSystem/external-crypto-review"),
       reviewerKeyIds: [reviewer.keyId, "second-reviewer"],
       reviewedAt: "2027-01-20T12:00:00Z",
     },
@@ -74,8 +83,39 @@ function proofRegistry() {
   };
 }
 
+const context = { evidenceRoot, proofRegistry: proofRegistry() };
+const repo = { full_name: "topnodrog/junctiongenerator" };
+const run = { id: 42, run_attempt: 1, head_sha: COMMIT, conclusion: "success", status: "completed",
+  repository: repo, head_repository: repo };
+const fetchRun = jest.spyOn(globalThis, "fetch");
+beforeEach(() => { fetchRun.mockReset().mockImplementation(async () => Response.json(run)); });
+afterAll(() => fetchRun.mockRestore());
+
+// Disposable test inputs only. Never emitted by the rehearsal or production tools.
+function soakFixture() {
+  return {
+    kind: "jgc-release-soak/v1", releaseCommit: COMMIT, headerClock: "wall",
+    genesisHash: networkGenesisHash(MAINNET_NETWORK), proofMode: MAINNET_NETWORK.proofMode,
+    acceleratedHosts: 2, acceleratedBlocks: 100000, elapsedMs: 72 * 3600000,
+    checkpoints: [1, 2, 3, 4].map(i => ({
+      at: new Date(Date.UTC(2026, 11, i)).toISOString(), hosts: 2, height: i * 144 - 1,
+      hash: hash("test-only-" + i), supplyConserved: true,
+    })),
+  };
+}
+
 function evidenceRecord(gate: MainnetGateKey): SignedEnvelope<GateEvidencePayload> {
   const requirement = GATE_EVIDENCE_REQUIREMENTS[gate];
+  const signers = gate === "proofSystem" ? [reviewer, secondReviewer]
+    : requirement.requiresIndependentReview ? [reviewer, releaseA] : [releaseA, releaseB];
+  mkdirSync(join(evidenceRoot, gate), { recursive: true });
+  const artifacts = requirement.requiredArtifacts.map(kind => {
+    const path = gate + "/" + kind;
+    const body = kind === "proof-registry" ? JSON.stringify(proofRegistry())
+      : kind === "soak-evidence" ? JSON.stringify(soakFixture()) : path;
+    writeFileSync(join(evidenceRoot, path), body);
+    return { kind, path, sha256: hash(body) };
+  });
   const payload: GateEvidencePayload = {
     schemaVersion: 1,
     kind: "jgc-gate-evidence",
@@ -83,20 +123,18 @@ function evidenceRecord(gate: MainnetGateKey): SignedEnvelope<GateEvidencePayloa
     status: "satisfied",
     releaseCommit: COMMIT,
     summary: requirement.summary,
-    artifacts: requirement.requiredArtifacts.map((kind) => ({
-      kind, path: `evidence/${gate}/${kind}.json`, sha256: SHA,
-    })),
+    artifacts,
+    ciRun,
     verificationCommands: [...requirement.verificationCommands],
     ...(requirement.requiresIndependentReview ? {
       externalReview: {
-        reportSha256: SHA,
-        reviewerKeyIds: [reviewer.keyId],
+        reportSha256: artifacts.find(a => a.kind.startsWith("external-"))!.sha256,
+        reviewerKeyIds: signers.filter(s => s.role === "independent-reviewer").map(s => s.keyId),
         findings: "none-high-or-critical" as const,
       },
     } : {}),
   };
-  const signer = requirement.requiresIndependentReview ? reviewer : releaseA;
-  return signedRecord(payload, [signer]);
+  return signedRecord(payload, signers);
 }
 
 function ledger(records = MAINNET_GATE_KEYS.map(evidenceRecord)) {
@@ -137,15 +175,14 @@ function signedRecord<T>(payload: T, signers: TestKey[] = [releaseA, reviewer]) 
 }
 
 function validRequest() {
-  const policyEval = evaluateLaunchPolicy(policy);
   const ledgerValue = ledger();
-  const ledgerSha256 = evaluateGateLedger(ledgerValue, policyEval, COMMIT).ledgerSha256;
+  const ledgerSha256 = sha256Canonical(ledgerValue);
   const record = signedRecord(launchPayload(ledgerSha256));
-  return { policy, launchRecord: record, ledger: ledgerValue, proofRegistry: proofRegistry(), artifactSha256: SHA, now: NOW };
+  return { ...context, policy, launchRecord: record, ledger: ledgerValue, artifactSha256: SHA, now: NOW };
 }
 
 describe("gate closure and signed launch control", () => {
-  it("has a concrete evidence contract for all twelve gates", () => {
+  it("has a concrete evidence contract for all twelve gates", async () => {
     expect(Object.keys(GATE_EVIDENCE_REQUIREMENTS).sort()).toEqual([...MAINNET_GATE_KEYS].sort());
     for (const gate of MAINNET_GATE_KEYS) {
       const requirement = GATE_EVIDENCE_REQUIREMENTS[gate];
@@ -155,9 +192,9 @@ describe("gate closure and signed launch control", () => {
     }
   });
 
-  it("fails closed with an empty policy, empty ledger, and no launch record", () => {
+  it("fails closed with an empty policy, empty ledger, and no launch record", async () => {
     const emptyPolicy: LaunchPolicy = { ...policy, trustedKeys: [] };
-    const result = evaluateLaunchRequest({
+    const result = await evaluateLaunchRequest({
       policy: emptyPolicy, launchRecord: null, ledger: ledger([]), proofRegistry: null, now: NOW,
     });
     expect(result.ready).toBe(false);
@@ -169,8 +206,8 @@ describe("gate closure and signed launch control", () => {
     expect(Object.values(result.gates).every((gate) => !gate.evidenceSatisfied)).toBe(true);
   });
 
-  it("accepts signed evidence while the compiled baseline and installed proof keys still block launch", () => {
-    const result = evaluateLaunchRequest(validRequest());
+  it("accepts signed evidence while the compiled baseline and installed proof keys still block launch", async () => {
+    const result = await evaluateLaunchRequest(validRequest());
     expect(result.reasons).toEqual([
       expect.stringMatching(/^compiled readiness: mainnet launch is blocked.*proofSystem/),
       "compiled proof registry is placeholder",
@@ -180,106 +217,234 @@ describe("gate closure and signed launch control", () => {
     expect(result.signers).toEqual(["release-a", "external-reviewer"]);
     expect(result.proofRegistry.status).toBe("reviewed");
     expect(result.builtInProofRegistry.status).toBe("placeholder");
-    expect(evaluateGateLedger(ledger(), evaluateLaunchPolicy(policy)).satisfied).toBe(true);
+    expect((await evaluateGateLedger(ledger(), evaluateLaunchPolicy(policy), COMMIT, context)).satisfied).toBe(true);
     expect(Object.values(result.gates).every((gate) => gate.evidenceSatisfied)).toBe(true);
   });
 
-  it("requires the configured number of independent launch signers even when the total threshold is met", () => {
+  it("requires the configured number of independent launch signers even when the total threshold is met", async () => {
     const request = validRequest();
-    const twoReviewerPolicy = { ...policy, minIndependentReviewers: 2, trustedKeys: [...policy.trustedKeys, secondReviewer] };
-    const insufficient = evaluateLaunchRequest({ ...request, policy: twoReviewerPolicy });
+    const twoReviewerPolicy = { ...policy, minIndependentReviewers: 2 };
+    const insufficient = await evaluateLaunchRequest({ ...request, policy: twoReviewerPolicy });
     expect(insufficient.ready).toBe(false);
     expect(insufficient.reasons).toContain("expected 2 independent reviewer signatures, received 1");
 
     const launchRecord = signedRecord(request.launchRecord.payload, [releaseA, reviewer, secondReviewer]);
-    const satisfied = evaluateLaunchRequest({ ...request, policy: twoReviewerPolicy, launchRecord });
+    const satisfied = await evaluateLaunchRequest({ ...request, policy: twoReviewerPolicy, launchRecord });
     expect(satisfied.signers).toEqual([releaseA.keyId, reviewer.keyId, secondReviewer.keyId]);
-    expect(satisfied.reasons).toEqual(evaluateLaunchRequest(request).reasons);
+    expect(satisfied.reasons).toEqual((await evaluateLaunchRequest(request)).reasons);
   });
 
-  it("rejects a policy whose independent quorum exceeds its reviewer pool", () => {
-    const invalid = evaluateLaunchPolicy({ ...policy, minIndependentReviewers: 2 });
+  it("rejects a policy whose independent quorum exceeds its reviewer pool", async () => {
+    const invalid = evaluateLaunchPolicy({ ...policy, minIndependentReviewers: 3 });
     expect(invalid.valid).toBe(false);
     expect(invalid.reasons).toContain("launch policy requires more independent reviewers than it trusts");
-    const result = evaluateGateLedger(ledger(), invalid);
+    const result = await evaluateGateLedger(ledger(), invalid);
     expect(result.satisfied).toBe(false);
     expect(Object.values(result.gates).every((gate) => !gate.evidenceSatisfied)).toBe(true);
   });
 
-  it("counts only named independent reviewers who signed the gate evidence", () => {
-    const trust = evaluateLaunchPolicy({ ...policy, trustedKeys: [...policy.trustedKeys, secondReviewer] });
+  it("counts only named independent reviewers who signed the gate evidence", async () => {
+    const trust = evaluateLaunchPolicy(policy);
     const record = evidenceRecord("governance");
     const payload = {
       ...record.payload,
       externalReview: { ...record.payload.externalReview!, reviewerKeyIds: [reviewer.keyId, secondReviewer.keyId] },
     };
     const partial = signedRecord(payload, [reviewer, releaseA]);
-    const rejected = evaluateGateLedger(ledger([partial]), trust).gates.governance;
+    const rejected = (await evaluateGateLedger(ledger([partial]), trust, COMMIT, context)).gates.governance;
     expect(rejected.evidenceSatisfied).toBe(false);
     expect(rejected.reasons).toContain("each named reviewer must provide a valid independent reviewer signature");
 
     const complete = signedRecord(payload, [reviewer, secondReviewer]);
-    expect(evaluateGateLedger(ledger([complete]), trust).gates.governance.evidenceSatisfied).toBe(true);
+    expect((await evaluateGateLedger(ledger([complete]), trust, COMMIT, context)).gates.governance.evidenceSatisfied).toBe(true);
     const duplicate = signedRecord({
       ...payload, externalReview: { ...payload.externalReview, reviewerKeyIds: [reviewer.keyId, reviewer.keyId] },
     }, [reviewer]);
-    expect(evaluateGateLedger(ledger([duplicate]), trust).gates.governance.reasons)
+    expect((await evaluateGateLedger(ledger([duplicate]), trust)).gates.governance.reasons)
       .toContain("independent review attestation lists a reviewer more than once");
   });
 
-  it("checks each signed gate against its ledger commit without a separate launch record", () => {
+  it("checks each signed gate against its ledger commit without a separate launch record", async () => {
     const records = MAINNET_GATE_KEYS.map(evidenceRecord);
     const trust = evaluateLaunchPolicy(policy);
-    expect(evaluateGateLedger(ledger(records), trust).satisfied).toBe(true);
+    expect((await evaluateGateLedger(ledger(records), trust, undefined, context)).satisfied).toBe(true);
     const changed = records.map((record) => record.payload.gate === "governance"
       ? signedRecord({ ...record.payload, releaseCommit: "c".repeat(40) }, [reviewer]) : record);
-    const result = evaluateGateLedger(ledger(changed), trust);
+    const result = await evaluateGateLedger(ledger(changed), trust, undefined, context);
     expect(result.satisfied).toBe(false);
     expect(result.gates.governance.reasons).toContain("evidence is not bound to this release commit");
     expect(result.gates.proofSystem.evidenceSatisfied).toBe(true);
   });
 
-  it("binds the signed launch record to the observed release artifact digest", () => {
+  it("reads the signed files and rejects missing, changed, empty or reused bytes", async () => {
+    const trust = evaluateLaunchPolicy(policy);
+    const { payload } = evidenceRecord("peerAuthentication");
+    const [first, second] = payload.artifacts;
+    const check = async (artifacts = payload.artifacts) =>
+      (await evaluateGateLedger(ledger([signedRecord({ ...payload, artifacts })]), trust, COMMIT, context)).gates.peerAuthentication;
+    expect((await check()).evidenceSatisfied).toBe(true);
+    expect((await check([first, first, second])).evidenceSatisfied).toBe(false);
+    expect((await check([first, { ...first, kind: second.kind }])).reasons.join()).toContain("reuse");
+    expect((await check([{ ...first, path: "missing" }, second])).evidenceSatisfied).toBe(false);
+    writeFileSync(join(evidenceRoot, first.path), "modified");
+    expect((await check()).reasons.join()).toContain("SHA-256");
+    writeFileSync(join(evidenceRoot, first.path), "");
+    expect((await check([{ ...first, sha256: hash("") }, second])).evidenceSatisfied).toBe(false);
+    expect((await evaluateGateLedger(ledger(), trust, COMMIT, { ...context, evidenceRoot: undefined })).satisfied).toBe(false);
+  });
+
+  it("rejects signed absolute paths, traversal, device names and linked directories", async () => {
+    const { payload } = evidenceRecord("deterministicConsensus");
+    const [first, second] = payload.artifacts;
+    symlinkSync(join(evidenceRoot, payload.gate), join(evidenceRoot, "linked"), "junction");
+    for (const path of [join(evidenceRoot, first.path), "../" + first.path, "./" + first.path,
+      "linked/" + first.kind, "C:\\temp\\x", "CON", "file:stream", "foo//x", "CON.log"]) {
+      const record = signedRecord({ ...payload, artifacts: [{ ...first, path }, second] });
+      const result = await evaluateGateLedger(ledger([record]), evaluateLaunchPolicy(policy), COMMIT, context);
+      expect(result.gates.deterministicConsensus.evidenceSatisfied).toBe(false);
+    }
+  });
+
+  it("never displays accepted evidence for a malformed or duplicated ledger", async () => {
+    const record = evidenceRecord("peerAuthentication");
+    for (const bad of [ledger([record, record]), { ...ledger([record]), schemaVersion: 0 },
+      { ...ledger([record]), releaseCommit: "0".repeat(40) }, ledger([record, null!])]) {
+      const result = await evaluateGateLedger(bad, evaluateLaunchPolicy(policy), undefined, context);
+      expect(Object.values(result.gates).some(g => g.evidenceSatisfied)).toBe(false);
+    }
+  });
+
+  it("binds the actual registry to its transcript, report and both signers", async () => {
+    const { payload } = evidenceRecord("proofSystem");
+    const trust = evaluateLaunchPolicy(policy);
+    const check = async (p: GateEvidencePayload, registry = proofRegistry()) =>
+      (await evaluateGateLedger(ledger([signedRecord(p, [reviewer, secondReviewer])]), trust, COMMIT,
+        { ...context, proofRegistry: registry })).gates.proofSystem;
+    expect((await check(payload)).evidenceSatisfied).toBe(true);
+    const other = proofRegistry();
+    other.ceremony.id = "another-ceremony";
+    expect((await check(payload, other)).evidenceSatisfied).toBe(false);
+    expect((await check({ ...payload, externalReview: { ...payload.externalReview!, reportSha256: SHA } }))
+      .reasons.join()).toContain("review digest");
+    expect((await check({ ...payload, externalReview: { ...payload.externalReview!, reviewerKeyIds: [reviewer.keyId] } }))
+      .evidenceSatisfied).toBe(false);
+    const transcript = payload.artifacts.find(a => a.kind === "ceremony-transcript")!;
+    writeFileSync(join(evidenceRoot, transcript.path), "unrelated transcript");
+    const artifacts = payload.artifacts.map(a => a === transcript ? { ...a, sha256: hash("unrelated transcript") } : a);
+    expect((await check({ ...payload, artifacts })).reasons.join()).toContain("transcript");
+  });
+
+  it("requires the exact successful CI attempt, deduplicates lookups and ignores untrusted URLs", async () => {
+    const trust = evaluateLaunchPolicy(policy);
+    const data = ledger([evidenceRecord("deterministicConsensus"), evidenceRecord("governance")]);
+    const changed = { ...data.records[0].payload, ciRun: "https://example.org/attempts/1" };
+    await evaluateGateLedger(ledger([signedRecord(changed)]), trust, COMMIT, context);
+    await evaluateGateLedger(data, evaluateLaunchPolicy(null), COMMIT, context);
+    await evaluateGateLedger(ledger([{ ...data.records[0], signatures: [] }]), trust, COMMIT, context);
+    expect(fetchRun).not.toHaveBeenCalled();
+    const checkCI = async () => (await evaluateGateLedger(data, trust, COMMIT, context)).gates.governance.evidenceSatisfied;
+    expect(await checkCI()).toBe(true);
+    expect(fetchRun).toHaveBeenCalledTimes(1);
+    expect(fetchRun.mock.calls[0][0]).toBe("https://api.github.com/repos/topnodrog/junctiongenerator/actions/runs/42/attempts/1");
+    for (const fields of [{ id: 41 }, { run_attempt: 2 }, { head_sha: "c".repeat(40) },
+      { conclusion: "failure" }, { head_repository: { full_name: "other/project" } }]) {
+      fetchRun.mockResolvedValueOnce(Response.json({ ...run, ...fields }));
+      expect(await checkCI()).toBe(false);
+    }
+    fetchRun.mockRejectedValueOnce(new Error("offline"));
+    expect(await checkCI()).toBe(false);
+  });
+
+  it("rejects signed single-host, synthetic, short and nonconserving soak reports", async () => {
+    const { payload } = evidenceRecord("soloSoak");
+    const archive = payload.artifacts.find(a => a.kind === "soak-evidence")!;
+    const sample = soakFixture();
+    for (const change of [{ kind: "jgc-solo-soak/v2" }, { acceleratedHosts: 1 }, { headerClock: "synthetic" },
+      { releaseCommit: "d".repeat(40) }, { genesisHash: SHA }, { elapsedMs: sample.elapsedMs - 1 },
+      { checkpoints: sample.checkpoints.slice(1) }, { checkpoints: sample.checkpoints.map(p => ({ ...p, hosts: 1 })) },
+      { checkpoints: sample.checkpoints.map(p => ({ ...p, supplyConserved: false })) },
+      { checkpoints: sample.checkpoints.map(p => ({ ...p, height: p.height + 1 })) },
+      { checkpoints: sample.checkpoints.map(p => ({ ...p, height: p.height * 2 + 1 })) },
+      { checkpoints: sample.checkpoints.map(p => ({ ...p, hash: SHA })) }]) {
+      const body = JSON.stringify({ ...sample, ...change });
+      writeFileSync(join(evidenceRoot, archive.path), body);
+      const artifacts = payload.artifacts.map(a => a === archive ? { ...a, sha256: hash(body) } : a);
+      const record = signedRecord({ ...payload, artifacts });
+      const result = await evaluateGateLedger(ledger([record]), evaluateLaunchPolicy(policy), COMMIT, context);
+      expect(result.gates.soloSoak.reasons.join()).toContain("72 measured hours");
+    }
+  });
+
+  it("requires three policy keys and separates the release signer and reviewers", async () => {
+    const tooFew = { ...policy, trustedKeys: [policy.trustedKeys[0], policy.trustedKeys[2]] };
+    expect(evaluateLaunchPolicy(tooFew).valid).toBe(false);
+    const request = validRequest();
+    const sameOrg = { ...policy, trustedKeys: policy.trustedKeys.map((k, i) =>
+      i === 2 ? { ...k, organization: "Test-Project " } : k) };
+    expect((await evaluateLaunchRequest({ ...request, policy: sameOrg })).reasons.join()).toContain("signing organization");
+    const launchRecord = signedRecord(request.launchRecord.payload, [reviewer, secondReviewer]);
+    expect((await evaluateLaunchRequest({ ...request, launchRecord })).reasons.join()).toContain("release signer");
+    for (const record of request.ledger.records) {
+      const single = { ...record, signatures: record.signatures.slice(0, 1) };
+      const result = await evaluateGateLedger(ledger([single]), evaluateLaunchPolicy(policy), COMMIT, context);
+      expect(result.gates[record.payload.gate].reasons.join()).toContain("only 1 valid signatures");
+    }
+  });
+
+  it("rejects non-Ed25519 keys and private material in the public policy", () => {
+    const pair = generateKeyPairSync("x25519");
+    expect(() => keyFingerprint(pair.publicKey.export({ type: "spki", format: "pem" }).toString())).toThrow();
+    expect(() => keyFingerprint(reviewer.privateKeyPem)).toThrow();
+    expect(evaluateLaunchPolicy({ ...policy, trustedKeys: [releaseA, reviewer] }).valid).toBe(false);
+  });
+
+  it("rejects a signed negative activation height", async () => {
+    const request = validRequest();
+    const launchRecord = signedRecord({ ...request.launchRecord.payload, activation: { valueBearing: true, earliestActivationHeight: -1 } });
+    expect((await evaluateLaunchRequest({ ...request, launchRecord })).reasons.join()).toContain("activation height");
+  });
+
+  it("binds the signed launch record to the observed release artifact digest", async () => {
     const { artifactSha256, ...request } = validRequest();
-    const missing = evaluateLaunchRequest(request);
+    const missing = await evaluateLaunchRequest(request);
     expect(missing.ready).toBe(false);
     expect(missing.reasons).toContain("release artifact SHA-256 is missing or malformed");
-    const mismatch = evaluateLaunchRequest({ ...request, artifactSha256: "c".repeat(64) });
+    const mismatch = await evaluateLaunchRequest({ ...request, artifactSha256: "c".repeat(64) });
     expect(mismatch.ready).toBe(false);
     expect(mismatch.reasons).toContain("release artifact SHA-256 does not match the signed launch record");
-    const matching = evaluateLaunchRequest({ ...request, artifactSha256 });
+    const matching = await evaluateLaunchRequest({ ...request, artifactSha256 });
     expect(missing.reasons).toEqual([...matching.reasons, "release artifact SHA-256 is missing or malformed"]);
     expect(mismatch.reasons).toEqual([...matching.reasons, "release artifact SHA-256 does not match the signed launch record"]);
   });
 
-  it("rejects tampered records, duplicate signers, wrong genesis and stale windows", () => {
+  it("rejects tampered records, duplicate signers, wrong genesis and stale windows", async () => {
     const request = validRequest();
 
     const tampered = structuredClone(request);
     (tampered.launchRecord.payload as { artifactSha256: string }).artifactSha256 = "f".repeat(64);
-    expect(evaluateLaunchRequest(tampered).reasons.join(" ")).toMatch(/does not verify/);
+    expect((await evaluateLaunchRequest(tampered)).reasons.join(" ")).toMatch(/does not verify/);
 
     const duplicated = structuredClone(request);
     duplicated.launchRecord.signatures = [
       ...duplicated.launchRecord.signatures,
       duplicated.launchRecord.signatures[0]!,
     ];
-    expect(evaluateLaunchRequest(duplicated).reasons.join(" ")).toMatch(/duplicates signer/);
+    expect((await evaluateLaunchRequest(duplicated)).reasons.join(" ")).toMatch(/duplicates signer/);
 
     const wrongGenesis = structuredClone(request);
     (wrongGenesis.launchRecord.payload.network as { genesisHash: string }).genesisHash = SHA;
-    expect(evaluateLaunchRequest(wrongGenesis).reasons.join(" ")).toMatch(/does not match the compiled mainnet identity/);
+    expect((await evaluateLaunchRequest(wrongGenesis)).reasons.join(" ")).toMatch(/does not match the compiled mainnet identity/);
 
     const expired = structuredClone(request);
     (expired.launchRecord.payload as { expiresAt: string }).expiresAt = new Date(NOW - 1000).toISOString();
-    expect(evaluateLaunchRequest(expired).reasons.join(" ")).toMatch(/expired/);
+    expect((await evaluateLaunchRequest(expired)).reasons.join(" ")).toMatch(/expired/);
   });
 
-  it("requires a signed evidence record for every gate and the exact artifact set", () => {
+  it("requires a signed evidence record for every gate and the exact artifact set", async () => {
     const request = validRequest();
     const missingGate = structuredClone(request);
     (missingGate.ledger as { records: unknown[] }).records.pop();
-    const missing = evaluateLaunchRequest(missingGate);
+    const missing = await evaluateLaunchRequest(missingGate);
     expect(missing.ready).toBe(false);
     expect(missing.reasons.join(" ")).toMatch(/incomplete evidence/);
     expect(missing.gates.independentSecurityReview.reasons.join(" ")).toMatch(/no signed evidence record/);
@@ -287,19 +452,19 @@ describe("gate closure and signed launch control", () => {
     const missingArtifact = structuredClone(request);
     const first = (missingArtifact.ledger as unknown as { records: { payload: { artifacts: unknown[] } }[] }).records[0]!;
     first.payload.artifacts.pop();
-    const result = evaluateLaunchRequest(missingArtifact);
+    const result = await evaluateLaunchRequest(missingArtifact);
     expect(result.ready).toBe(false);
     expect(result.gates.proofSystem.reasons.join(" ")).toMatch(/artifacts do not match/);
   });
 
-  it("rejects a launch record that is not bound to the current evidence ledger", () => {
+  it("rejects a launch record that is not bound to the current evidence ledger", async () => {
     const request = validRequest();
     const rebound = structuredClone(request);
     (rebound.launchRecord.payload as { ledgerSha256: string }).ledgerSha256 = SHA;
-    expect(evaluateLaunchRequest(rebound).reasons.join(" ")).toMatch(/not bound to the current gate evidence ledger/);
+    expect((await evaluateLaunchRequest(rebound)).reasons.join(" ")).toMatch(/not bound to the current gate evidence ledger/);
   });
 
-  it("canonical signing is independent of object key order", () => {
+  it("canonical signing is independent of object key order", async () => {
     expect(sha256Canonical({ b: 2, a: { d: 4, c: 3 } })).toBe(sha256Canonical({ a: { c: 3, d: 4 }, b: 2 }));
     expect(() => sha256Canonical({ a: undefined })).toThrow(/cannot be signed/);
   });

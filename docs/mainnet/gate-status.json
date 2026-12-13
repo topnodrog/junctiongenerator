@@ -1,11 +1,14 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-06T07:00:35.837Z",
+  "generatedAt": "2026-12-13T09:20:33.377Z",
   "network": "jgc-mainnet-v3",
   "ready": false,
   "policy": {
     "valid": false,
     "reasons": [
+      "launch policy needs at least three distinct public keys",
+      "at least two verified organizations must be named",
+      "launch policy has no release signer",
       "threshold exceeds the number of trusted keys",
       "launch policy has no independent reviewer key"
     ],
@@ -36,6 +39,11 @@
     ]
   },
   "ledgerSha256": "63db4627cc84c1fc050cbcdbe919db8dd665c1efc24668ca446f0ad935b8a9c1",
+  "ledgerReasons": [
+    "gate ledger releaseCommit must be a full 40-character Git commit hash",
+    "unsigned or incomplete evidence for: proofSystem, postQuantumSecurity, paymentPrivacy, usefulServices, governance, deterministicConsensus, permissionlessProduction, peerAuthentication, validatorEconomics, reproducibleArtifacts, soloSoak, independentSecurityReview"
+  ],
+  "minimumGateSignatures": 2,
   "baselineMissingGates": [
     "proofSystem",
     "postQuantumSecurity",
@@ -54,6 +62,7 @@
       "baselineGate": false,
       "evidenceSatisfied": false,
       "reasons": [
+        "gate ledger is invalid",
         "no signed evidence record"
       ],
       "owner": "Cryptography lead + independent ZK reviewers",
@@ -75,6 +84,7 @@
       "baselineGate": false,
       "evidenceSatisfied": false,
       "reasons": [
+        "gate ledger is invalid",
         "no signed evidence record"
       ],
       "owner": "Cryptography lead + independent PQ reviewers",
@@ -96,6 +106,7 @@
       "baselineGate": false,
       "evidenceSatisfied": false,
       "reasons": [
+        "gate ledger is invalid",
         "no signed evidence record"
       ],
       "owner": "Protocol + wallet leads + external privacy reviewers",
@@ -116,6 +127,7 @@
       "baselineGate": false,
       "evidenceSatisfied": false,
       "reasons": [
+        "gate ledger is invalid",
         "no signed evidence record"
       ],
       "owner": "Broker + consensus leads",
@@ -136,6 +148,7 @@
       "baselineGate": false,
       "evidenceSatisfied": false,
       "reasons": [
+        "gate ledger is invalid",
         "no signed evidence record"
       ],
       "owner": "Protocol lead + independent governance reviewer",
@@ -143,7 +156,8 @@
       "requiredArtifacts": [
         "governance-spec",
         "governance-tests",
-        "recovery-drill-evidence"
+        "recovery-drill-evidence",
+        "external-review"
       ],
       "verificationCommands": [
         "npm test -- --runTestsByPath src/tests/governance.test.ts"
@@ -155,6 +169,7 @@
       "baselineGate": true,
       "evidenceSatisfied": false,
       "reasons": [
+        "gate ledger is invalid",
         "no signed evidence record"
       ],
       "owner": "Consensus lead",
@@ -173,6 +188,7 @@
       "baselineGate": false,
       "evidenceSatisfied": false,
       "reasons": [
+        "gate ledger is invalid",
         "no signed evidence record"
       ],
       "owner": "Consensus lead + independent consensus reviewer",
@@ -180,7 +196,8 @@
       "requiredArtifacts": [
         "proposer-spec",
         "proposer-adversarial-tests",
-        "activation-plan"
+        "activation-plan",
+        "external-review"
       ],
       "verificationCommands": [
         "npm test -- --runTestsByPath src/tests/proposer.test.ts src/tests/network-identity.test.ts"
@@ -192,6 +209,7 @@
       "baselineGate": true,
       "evidenceSatisfied": false,
       "reasons": [
+        "gate ledger is invalid",
         "no signed evidence record"
       ],
       "owner": "Networking lead",
@@ -210,6 +228,7 @@
       "baselineGate": false,
       "evidenceSatisfied": false,
       "reasons": [
+        "gate ledger is invalid",
         "no signed evidence record"
       ],
       "owner": "Economics + consensus leads + independent economics reviewer",
@@ -217,7 +236,8 @@
       "requiredArtifacts": [
         "economics-spec",
         "bond-adversarial-tests",
-        "activation-plan"
+        "activation-plan",
+        "external-review"
       ],
       "verificationCommands": [
         "npm test -- --runTestsByPath src/tests/validator-bonds.test.ts src/tests/emission.test.ts"
@@ -229,6 +249,7 @@
       "baselineGate": false,
       "evidenceSatisfied": false,
       "reasons": [
+        "gate ledger is invalid",
         "no signed evidence record"
       ],
       "owner": "Release engineer",
@@ -249,26 +270,30 @@
       "baselineGate": false,
       "evidenceSatisfied": false,
       "reasons": [
+        "gate ledger is invalid",
         "no signed evidence record"
       ],
       "owner": "Operations lead + independent operators",
       "deliverable": "Restart, seed-loss, reorg and 72-hour/cadence soak evidence",
       "requiredArtifacts": [
         "soak-evidence",
+        "soak-log",
         "restore-drill-evidence",
-        "inventory"
+        "inventory",
+        "external-review"
       ],
       "verificationCommands": [
         "npm run solo-soak -- --blocks 100000 --nodes 5",
         "npm run gates:status"
       ],
-      "requiresIndependentReview": false
+      "requiresIndependentReview": true
     },
     {
       "gate": "independentSecurityReview",
       "baselineGate": false,
       "evidenceSatisfied": false,
       "reasons": [
+        "gate ledger is invalid",
         "no signed evidence record"
       ],
       "owner": "Independent reviewers (not the project owner)",

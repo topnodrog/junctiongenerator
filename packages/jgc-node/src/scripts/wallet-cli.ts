@@ -40,7 +40,7 @@ import { Wallet, formatJGC, parseJGC, type KeystoreFile } from "../wallet/wallet
 import { atomicWriteFile, syncDirectory } from "../storage/durable-file.js";
 import { createVerifiedRecoveryWallet, verifyWalletRecovery } from "../wallet/onboarding.js";
 import { terminalRecoveryPrompts } from "../wallet/terminal-prompts.js";
-import { assertMainnetLaunchAllowed } from "../config/mainnet-readiness.js";
+import { assertMainnetRuntimeAllowed } from "../config/mainnet-readiness.js";
 import { BitcoinCoreClient } from "../wallet/bitcoin-core.js";
 import { bitcoinNetwork, type BitcoinTestNetwork } from "../wallet/bitcoin.js";
 import { EthereumNodeClient, ethereumChainId, type EthereumTestNetwork } from "../wallet/ethereum.js";
@@ -188,7 +188,7 @@ async function guidedWallet(): Promise<number> {
 
 async function run(f: Args): Promise<number> {
   if (f.cmd === "guide") return guidedWallet();
-  if (f.flags.network === "mainnet") assertMainnetLaunchAllowed();
+  if (f.flags.network === "mainnet") assertMainnetRuntimeAllowed();
   if (["new", "import", "address", "list", "export", "balance", "utxos", "send", "verify-backup", "btc-address", "btc-balance", "btc-send", "eth-address", "eth-balance", "eth-send"].includes(f.cmd) &&
       !f.flags.pass && !process.env.JGC_WALLET_PASS) {
     if (f.cmd !== "import" && !existsSync(keystorePath(f))) throw new Error(`keystore not found: ${keystorePath(f)}`);

@@ -124,10 +124,7 @@ proof, or validator-economics gates by itself.
 
 ## Launch rule
 
-Any future mainnet launcher must call
-`assertMainnetLaunchAllowed()` after loading the signed, release-specific
-readiness record. It must refuse to start on malformed records, mismatched
-chain identity, missing gates, simulation proof modes, or non-`ready` status.
+The current wallet and node refuse mainnet activation. Engineering flags alone cannot authorize it. A future reviewed launcher must verify the [signed release](GATE_CLOSURE_PROTOCOL.md), the artifact being run, the installed proof registry, the actual evidence archive and the operator's activation plan. It must refuse to start on malformed records, mismatched chain identity, missing gates, simulation proof modes or non-`ready` status.
 
 If a consensus defect is found before economic activation, abandon the chain ID
 and create a new genesis. After activation, fixes must use an explicit,

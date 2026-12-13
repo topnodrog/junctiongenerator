@@ -73,7 +73,7 @@ import { AuditStore } from "../storage/audit-store.js";
 import { PeerGuard, DEFAULT_PEER_GUARD_POLICY, type PeerViolation } from "./peer-guard.js";
 import { MAINNET_NETWORK, networkGenesisHash } from "../config/networks.js";
 import { networkBlockWork, nextNetworkDifficultyBits, prefersChainTip } from "../config/difficulty-policy.js";
-import { assertMainnetLaunchAllowed } from "../config/mainnet-readiness.js";
+import { assertMainnetLaunchAllowed, assertMainnetRuntimeAllowed } from "../config/mainnet-readiness.js";
 import { validatorStakeSnapshot } from "../consensus/validator-bonds.js";
 import {
   quantumVerifyContributionSignature,
@@ -261,11 +261,7 @@ export class JGCNode extends EventEmitter {
       if (config.requirePeerAuthentication !== true) {
         throw new Error("mainnet requires authenticated P2P mode");
       }
-      // A release-specific record cannot override the readiness of this binary.
-      assertMainnetLaunchAllowed();
-      if (config.mainnetReadiness === undefined) {
-        throw new Error("mainnet node requires a release-specific readiness record");
-      }
+      assertMainnetRuntimeAllowed();
     }
     this.config = config;
     this.genesis = genesisBlock;
