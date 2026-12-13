@@ -54,7 +54,7 @@ export default function ReviewPage() {
       </section>
       <section className="band" id="rebuild">
         <div><p className="eyebrow">02 / Rebuild</p><h2>Rebuild the node</h2>
-          <p>Use Git and Node.js 22 or 24. These local checks also confirm that activation remains blocked.</p>
+          <p>Use Git and Node.js 22 or 24 to reproduce the recorded testnet build. These commands check the gates at that earlier revision.</p>
           <a href={`${source}/docs/mainnet/REVIEW_PACK.md`}>Review instructions ↗</a>
         </div>
         <div className="stack">

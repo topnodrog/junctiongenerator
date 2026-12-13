@@ -4,9 +4,9 @@ import gates from "../../docs/mainnet/gate-status.json";
 
 export { result, gates, build };
 export const repository = "https://github.com/topnodrog/junctiongenerator";
-// The source searched and the later revision containing the replay archive are different.
+// Keep the reproducible runner checkout separate from the later evidence and review instructions.
 export const revision = build.revision;
-export const source = `${repository}/blob/${revision}`;
+export const source = `${repository}/blob/052e23d1cafe65e73fe03576cfe4081b6dbfb881`;
 export const run = `${repository}/actions/runs/${result.run}/attempts/${result.attempt}`;
 export const signed = gates.gates.filter(gate => gate.evidenceSatisfied).length;
 export const documents = result.receipts.reduce((sum, batch) => sum + batch.documents, 0);

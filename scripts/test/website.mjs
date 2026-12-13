@@ -49,6 +49,9 @@ try {
   assert.ok((await page("/testnet")).includes(work.isolatedTestnet.hash));
   const review = await page("/review");
   assert.equal(review.match(/<details\b/g)?.length, gates.gates.length);
+  for (const gate of gates.gates) {
+    for (const file of gate.requiredArtifacts) assert.ok(review.includes(`<code>${file}</code>`), file);
+  }
   for (const digest of Object.values(build.sha256)) assert.ok(review.includes(digest));
   assert.ok(review.includes("/runs/" + build.run + "/attempts/" + build.attempt));
   assert.ok(review.includes("/commit/" + build.revision));
