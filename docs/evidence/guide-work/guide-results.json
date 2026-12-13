@@ -1,0 +1,33 @@
+{
+  "kind": "jg-guide-results/v1",
+  "commit": "b18c9025623f203f9e2de36995e3fdb7aef7cee5",
+  "run": "49089676512",
+  "attempt": "1",
+  "receipts": [
+    {
+      "shard": "Linux",
+      "documents": 19,
+      "commitment": "0160955a93c35e6be6fc5b279c1380b59b37b5c6dfc828b0742f3740a8ceb92b"
+    },
+    {
+      "shard": "Windows",
+      "documents": 10,
+      "commitment": "4f58475f9f145cbc701272e57adcaebf17799011c77d247ff0825841a5114e47"
+    }
+  ],
+  "scores": 174,
+  "guides": {
+    "observe": "packages/jgc-node/docs/RUN-A-NODE.md",
+    "recover": "packages/jgc-node/docs/WALLET-RECOVERY.md",
+    "work": "docs/mainnet/ASSIGNED_WORK.md",
+    "privacy": "docs/mainnet/SHIELDED_PAYMENTS_V3_DESIGN.md",
+    "review": "docs/mainnet/EXTERNAL_REVIEW_ONBOARDING.md",
+    "release": "docs/mainnet/GATE_CLOSURE_PROTOCOL.md"
+  },
+  "isolatedTestnet": {
+    "height": 1,
+    "timestamp": 1797152147,
+    "hash": "fc5b8ea0c92fd86305581eef416222bed6b953ea896afa8ebc486271ffa355a0",
+    "computeRoot": "d1608ef47ba29cbdcddb53927d7c9383fbcc637571aeef78fe6fd9a48bac5c40"
+  }
+}
