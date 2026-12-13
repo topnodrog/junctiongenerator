@@ -12,11 +12,17 @@ network where everyday devices contribute verifiable local AI inference.
 
 ## Public Site
 
-The community-first site is deployed from `main`. It leads with the
-useful-compute mission, separates working evidence from open research, recruits
-early contributors, and keeps the interactive demos in a clearly labeled
-prototype lab. The hire-James flow remains prominent because client work funds
-development.
+This branch presents a [recorded search](docs/PUBLIC_WORK.md). Two hosted
+machines ranked 29 public documents for six questions. Two additional jobs
+checked the scores, signatures and isolated test block. Anyone can use the
+[results](docs/evidence/guide-work/guide-results.json) or replay them without
+a wallet. These jobs belong to the same project. They establish no independent
+operator count or commercial demand.
+
+The pages show [launch requirements](docs/mainnet/gate-status.json) and
+avoid live participant data, contact forms and connections to visitors’ nodes.
+[Security notes](docs/WEBSITE_SECURITY.md) describe the browser checks.
+The public website may differ until a reviewed deployment.
 
 ---
 
@@ -68,8 +74,9 @@ multi-host soak gates. No JGC mainnet has been deployed.
 JGTC is valueless. Production rewards and slashing remain disabled until
 mandatory bonded-validator activation and an economics/security review.
 
-Windows participants can [open the guided JGTC wallet](packages/jgc-node/docs/WALLET-RECOVERY.md#create-a-wallet)
-to create a recovery backup or open their existing wallet.
+The November Windows prerelease predates the patched package. Wait for an
+independent test of the exact replacement archive and checksum before
+distribution. An observer can run from source without a wallet.
 
 To run a node, follow
 [`packages/jgc-node/docs/RUN-A-NODE.md`](packages/jgc-node/docs/RUN-A-NODE.md).
@@ -89,7 +96,8 @@ For protocol details, see [`packages/jgc-node/README.md`](packages/jgc-node/READ
 | JGTClaimDispenser | source only | Optional 2-JGT/24h minting faucet draft; not compiled, reviewed, deployed, or authorized |
 | JGTStaking | reference only | **Do not deploy**; known principal-lock and reward-accounting bugs |
 
-The optional [`/jgt-faucet`](docs/JGT_FAUCET.md) route stays inactive until the minting dispenser is reviewed and deployed, the verified clean current token owner authorizes it as a minter, and its address, runtime-code hash, and expected clean-owner address are configured. It is not prefunded and does not use the retired Worker airdrop pipeline. The original token-deployer wallet is compromised: never use it.
+The retired `/jgt-faucet` route redirects home. The [legacy draft](docs/JGT_FAUCET.md)
+does not authorize distribution. Never use the compromised original token-deployer wallet.
 
 **Original deployer wallet (COMPROMISED — DO NOT USE):** `0x5f89d06E0D4dBe3C125a49FD9213624aD8a991d4`
 **Token:** 100M initial mint, 1B max supply, 18 decimals
@@ -136,7 +144,7 @@ change claim rows, submit a blockchain transaction, or pay JGT. Campaign
 creation is owner-authenticated, not self-serve. Current deployment evidence is
 in [`worker/DEPLOY.md`](worker/DEPLOY.md).
 
-New newsletter and hire submissions are stored in Turso before owner
+The separate Worker stores newsletter and hire submissions in Turso before owner
 notification is attempted. The midnight-UTC digest provides a fallback. The
 live path was verified end-to-end on 2026-07-24; synthetic rows were removed
 afterward.

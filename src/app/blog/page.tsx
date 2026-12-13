@@ -16,50 +16,20 @@ export const metadata: Metadata = {
 
 export default function BlogIndexPage() {
   return (
-    <div style={{ maxWidth: "800px", margin: "0 auto", padding: "120px 24px 80px" }}>
-      <div style={{ marginBottom: "12px" }}>
-        <Link href="/" className="footer-link" style={{ display: "inline-block", fontSize: "14px" }}>← Back to Home</Link>
-      </div>
-      <div style={{ textAlign: "center", marginBottom: "48px" }}>
-        <h1 className="text-gradient-cyber" style={{ fontSize: "42px", fontWeight: 900, marginBottom: "12px" }}>
-          Junction Generator Blog
-        </h1>
-        <p style={{ color: "var(--text-secondary)", fontSize: "16px", maxWidth: "500px", margin: "0 auto" }}>
-          Technical writing on Proof-of-Useful-Compute, verifiable inference, and the JGC protocol
-        </p>
-      </div>
-
-      <div style={{ display: "grid", gap: "24px" }}>
-        {BLOG_POSTS.map((post) => (
-          <article
-            key={post.slug}
-            style={{
-              background: "var(--bg-card)",
-              border: "1px solid var(--glass-border)",
-              borderRadius: 16,
-              padding: "32px",
-            }}
-          >
-            <div style={{ display: "flex", gap: "12px", marginBottom: "14px", alignItems: "center" }}>
-              <span style={{ fontSize: "11px", color: "var(--color-cyan)", background: "rgba(0,242,254,0.08)", padding: "3px 10px", borderRadius: 100, fontWeight: 600, border: "1px solid rgba(0,242,254,0.15)" }}>
-                {post.readTime}
-              </span>
-              <span style={{ fontSize: "11px", color: "var(--text-muted)" }}>{post.date}</span>
-            </div>
-            <h2 style={{ fontSize: "22px", fontWeight: 800, marginBottom: "10px", fontFamily: "var(--font-display)", lineHeight: 1.3 }}>
-              <Link href={`/blog/${post.slug}`} style={{ color: "var(--text-primary)", textDecoration: "none" }}>
-                {post.title}
-              </Link>
-            </h2>
-            <p style={{ color: "var(--text-secondary)", fontSize: "15px", marginBottom: "16px", lineHeight: 1.6 }}>
-              {post.excerpt}
-            </p>
-            <Link href={`/blog/${post.slug}`} className="footer-link" style={{ fontSize: "14px", fontWeight: 600 }}>
-              Read the full post →
-            </Link>
-          </article>
-        ))}
-      </div>
-    </div>
+    <main className="wrap reading">
+      <header className="intro">
+        <p className="eyebrow">From the archive</p>
+        <h1>Field notes.</h1>
+        <p className="lead">Research and engineering notes from earlier stages of Junction Generator. For the current testnet, <Link href="/testnet">check the evidence →</Link></p>
+      </header>
+      {BLOG_POSTS.map(post => (
+        <article className="entry stack" key={post.slug}>
+          <p className="eyebrow"><time dateTime={post.dateISO}>{post.date}</time> · {post.readTime}</p>
+          <h2><Link href={`/blog/${post.slug}`}>{post.title} ↗</Link></h2>
+          <p>{post.excerpt}</p>
+        </article>
+      ))}
+      <a href="/feed.xml">Follow via RSS →</a>
+    </main>
   );
 }

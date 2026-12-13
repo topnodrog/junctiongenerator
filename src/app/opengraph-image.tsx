@@ -41,14 +41,14 @@ export default function Image() {
           <div style={{ display: "flex", fontSize: "30px", fontWeight: 700 }}>Junction Generator</div>
         </div>
         <div style={{ display: "flex", flexDirection: "column", marginTop: "28px", fontSize: "78px", fontWeight: 700, lineHeight: .96, letterSpacing: "-4px" }}>
-          <span>What if mining</span>
-          <span style={{ color: "#58e4b2" }}>did useful work?</span>
+          <span>One search.</span>
+          <span style={{ color: "#58e4b2" }}>Two machines.</span>
         </div>
         <div style={{ display: "flex", fontSize: "23px", color: "#93aaa1", maxWidth: "850px", lineHeight: 1.4 }}>
-          A community-owned network turning local AI inference into independently verifiable useful compute.
+          A reading list ranked by two hosted machines. Check the scores and replay the signed result.
         </div>
         <div style={{ display: "flex", marginTop: "auto", fontSize: "17px", color: "#58e4b2", letterSpacing: "2px" }}>
-          LOCAL/PRIVATE TESTNET • BUILDING IN PUBLIC
+          RECORDED TESTNET RUN • MAINNET BLOCKED
         </div>
       </div>
     ),

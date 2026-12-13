@@ -1,231 +1,106 @@
-import VibePlayground from "@/components/VibePlayground";
-import MiningTelemetry from "@/components/MiningTelemetry";
-
-import BackTheProject from "@/components/BackTheProject";
-import NewsletterSignup from "@/components/NewsletterSignup";
-import NodeStatusPanel from "@/components/NodeStatusPanel";
-import HireMePopup from "@/components/HireMePopup";
-import PartnerLinks from "@/components/PartnerLinks";
 import Link from "next/link";
-import SectionBoundary from "@/components/SectionBoundary";
+import { documents, gates, repository, result, run, runDate, signed } from "@/lib/project";
 
-const PROOF_POINTS = [
-  { value: "351", label: "node tests passing · Sep 5, 2026 UTC" },
-  { value: "31", label: "blocks synced in a two-node demo" },
-  { value: "10", label: "blocks per historical audit window" },
-  { value: "3", label: "validators per audit committee" },
-];
+const questions: Record<keyof typeof result.guides, string> = {
+  observe: "How do I run an observer?",
+  recover: "How does wallet recovery work?",
+  work: "How is a job assigned?",
+  privacy: "What would private payments require?",
+  review: "How can I review the project?",
+  release: "What evidence can close a gate?",
+};
 
-const NETWORK_STEPS = [
-  {
-    number: "01",
-    title: "Contribute useful work",
-    body: "Ordinary computers run local AI inference instead of wasting energy on meaningless hash puzzles.",
-  },
-  {
-    number: "02",
-    title: "Verify what happened",
-    body: "Future block randomness selects historical claims for independent, signed committee review.",
-  },
-  {
-    number: "03",
-    title: "Reward honest participation",
-    body: "The intended network distributes JGC according to verified contribution, with economic penalties activated only when they are safe.",
-  },
-];
-
-const COMMUNITY_PATHS = [
-  {
-    tag: "No code required",
-    title: "Join the founding community",
-    body: "Choose a role, complete one meaningful action, and help shape the first 90 days.",
-    href: "/community",
-    cta: "Join the community",
-  },
-  {
-    tag: "Start with one result",
-    title: "Join the independent review",
-    body: "Rebuild a pinned source revision, reproduce a finding, or prepare to operate an independent seed.",
-    href: "/review",
-    cta: "Open the review program",
-    external: false,
-  },
-  {
-    tag: "Early operators",
-    title: "Join the live testnet",
-    body: "Run a participant node, create signed on-chain records, and inspect the pilot as it advances.",
-    href: "/downloads",
-    cta: "Download the node",
-  },
-  {
-    tag: "Keep it moving",
-    title: "Back the experiment",
-    body: "Fund development directly, share the project with one thoughtful person, or hire the builder for paid work.",
-    href: "#support",
-    cta: "Choose how to help",
-  },
-];
-
-const STATUS_ITEMS = [
-  { state: "working", title: "Local inference", body: "Gemma runs through Ollama on a contributor's own machine." },
-  { state: "working", title: "Post-quantum node path", body: "ML-DSA signatures, SHA3-256 checksums, and transparent proof foundations are implemented in the node. Production inference proving remains research." },
-  { state: "working", title: "Historical audit consensus", body: "Signed verdict evidence survives mining, peer sync, restart, and chain reorganization." },
-  { state: "working", title: "Public JGTC testnet", body: "Two monitored TLS/WSS seeds use zero-premine epoch issuance; the explorer and signed participation path are entering the closed soak." },
-  { state: "research", title: "Cross-hardware verification", body: "The central research problem: proving valid work across different processors, runtimes, and quantizations." },
-  { state: "later", title: "Economic enforcement", body: "Rewards and slashing stay off until validator identity, bonds, and stake snapshots belong to consensus." },
-];
+function WorkFigure() {
+  return (
+    <figure className="work">
+      <figcaption><span>Guide search</span><time>{runDate} UTC</time></figcaption>
+      <svg viewBox="0 0 460 254" role="img" aria-label={result.receipts.map(r =>
+        `${r.shard} ranked ${r.documents} documents`).join(". ") + `. ${result.scores} scores produced six guide matches.`}>
+        <g fill="none" strokeWidth="1.6">
+          <path stroke="var(--mint)" d="M148 69 H179 Q193 69 193 83 V112 Q193 127 209 127 H241" />
+          <path stroke="var(--blue)" d="M148 185 H179 Q193 185 193 171 V142 Q193 127 209 127 H241" />
+          <path stroke="var(--muted)" d="M297 127 H349" />
+        </g>
+        {result.receipts.map(({ shard, documents }, i) => (
+          <g key={shard} transform={`translate(7 ${i * 116 + 24})`} fill={i ? "var(--blue)" : "var(--mint)"}>
+            <text y="10" fontSize="17" fontWeight="550">{shard}</text>
+            {Array.from({ length: documents }, (_, n) => (
+              <rect key={n} x={n % 10 * 14} y={29 + Math.floor(n / 10) * 19} width="10" height="15" rx="2" />
+            ))}
+            <text y="86" className="mono" fontSize="13" fill="var(--muted)">{documents} docs</text>
+          </g>
+        ))}
+        <circle cx="268" cy="127" r="35" fill="var(--bg)" stroke="var(--line)" />
+        <path d="m255 127 9 9 17-19" stroke="var(--mint)" fill="none" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
+        <g textAnchor="middle">
+          <text x="268" y="186" fill="currentColor" fontSize="17">{result.scores} scores</text>
+          <text x="268" y="205" className="mono" fill="var(--muted)" fontSize="12">replayed</text>
+          {Object.keys(result.guides).map((question, i) => (
+            <g key={question} transform={`translate(354 ${79 + 17 * i})`}>
+              <rect width="10" height="10" rx="2" fill="var(--mint)" />
+              <rect x="17" width={i % 2 ? 56 : 70} height="10" rx="2" fill="currentColor" opacity=".68" />
+            </g>
+          ))}
+          <text x="397" y="205" fill="currentColor" fontSize="17">{Object.keys(result.guides).length} guides</text>
+        </g>
+      </svg>
+      <div className="run-link">
+        <span>Recorded on GitHub Actions</span>
+        <a href={run}>Inspect run ↗</a>
+      </div>
+    </figure>
+  );
+}
 
 export default function Home() {
   return (
-    <>
-      <SectionBoundary label="Project inquiry"><HireMePopup /></SectionBoundary>
-      <header className="jg-nav">
-        <a href="#top" className="jg-brand" aria-label="Junction Generator home">
-          <span className="jg-mark" aria-hidden="true">JG</span>
-          <span><strong>Junction Generator</strong><small>Proof of useful compute</small></span>
-        </a>
-        <nav className="jg-nav-links" aria-label="Primary navigation">
-          <a href="#how-it-works">How it works</a>
-          <a href="#status">Progress</a>
-          <Link href="/testnet">Testnet</Link>
-          <Link href="/downloads">Downloads</Link>
-
-          <Link href="/review">Review</Link>
-          <Link href="/blog">Field notes</Link>
-          <a href="#hire">Hire James</a>
-        </nav>
-        <Link href="/review" className="jg-button jg-button-primary">Start here</Link>
-      </header>
-
-      <main id="top" className="jg-page">
-        <section className="jg-hero" aria-labelledby="hero-title">
-          <div className="jg-hero-copy">
-            <div className="jg-kicker"><span aria-hidden="true" />Valueless public testnet • building in public</div>
-            <h1 id="hero-title">What if mining <span>did useful work?</span></h1>
-            <p className="jg-hero-lede">
-              Junction Generator is building a post-quantum-oriented network where everyday
-              devices contribute verifiable local AI inference—and honest participants share
-              in the value they help create.
-            </p>
-            <div className="jg-actions">
-              <Link href="/review" className="jg-button jg-button-primary">Try the rebuild challenge</Link>
-              <a href="#status" className="jg-button jg-button-secondary">See what actually works</a>
-            </div>
-            <p className="jg-trust-note">The code, limits, and progress are open for inspection; the public mainnet is not deployed.</p>
-
-          </div>
-          <div className="jg-system-map" aria-label="Junction Generator network loop">
-            <div className="jg-map-label">The useful-compute loop</div>
-            <div className="jg-map-orbit">
-              <div className="jg-map-core"><span>JGC</span><small>verified value</small></div>
-              <div className="jg-map-node jg-map-node-a"><b>Devices</b><small>local AI work</small></div>
-              <div className="jg-map-node jg-map-node-b"><b>Junctioning</b><small>efficient inference</small></div>
-              <div className="jg-map-node jg-map-node-c"><b>Audits</b><small>signed evidence</small></div>
-              <div className="jg-map-node jg-map-node-d"><b>Community</b><small>shared progress</small></div>
-            </div>
-            <p>Consumer hardware → useful inference → independent verification → network rewards</p>
-          </div>
-        </section>
-
-        <section className="jg-proof-bar" aria-label="Current project evidence">
-          {PROOF_POINTS.map((point) => <div key={point.label}><strong>{point.value}</strong><span>{point.label}</span></div>)}
-        </section>
-
-        <section id="how-it-works" className="jg-section jg-explainer">
-          <div className="jg-section-heading">
-            <span className="jg-eyebrow">A different bargain</span>
-            <h2>Compute should create value, not just consume energy.</h2>
-            <p>Proof of Useful Compute replaces the race for a meaningless hash with work people can use—then makes that work auditable before it earns trust.</p>
-          </div>
-          <div className="jg-step-grid">
-            {NETWORK_STEPS.map((step) => (
-              <article key={step.number} className="jg-step"><span>{step.number}</span><h3>{step.title}</h3><p>{step.body}</p></article>
-            ))}
-          </div>
-        </section>
-
-        <section id="status" className="jg-section">
-          <div className="jg-section-heading jg-heading-row">
-            <div><span className="jg-eyebrow">The honest state of the build</span><h2>Working foundations. Hard problems still open.</h2></div>
-            <Link href="/whitepaper" className="jg-text-link">Read the concept paper <span>↗</span></Link>
-          </div>
-          <div className="jg-status-grid">
-            {STATUS_ITEMS.map((item) => (
-              <article key={item.title} className="jg-status-card">
-                <div className={`jg-status-pill ${item.state}`}>{item.state === "working" ? "Working now" : item.state === "next" ? "Next gate" : item.state === "research" ? "Active research" : "Later"}</div>
-                <h3>{item.title}</h3><p>{item.body}</p>
-              </article>
-            ))}
-          </div>
-          <div className="jg-node-panel">
-            <div><span className="jg-eyebrow">A real signal, when a node is running</span><h3>Local node status</h3><p>This panel reads a node on your own machine. Offline is an honest state—not simulated activity.</p></div>
-            <SectionBoundary label="Local node status"><NodeStatusPanel /></SectionBoundary>
-          </div>
-        </section>
-
-        <section id="community" className="jg-section jg-community">
-          <div className="jg-community-intro">
-            <span className="jg-eyebrow">A network starts with people</span>
-            <h2>You do not need a mining rig—or permission—to matter here.</h2>
-            <p>Junction Generator needs careful critics, curious newcomers, researchers, node operators, storytellers, and people willing to introduce the idea to one more person. Join the founding community, then pick the doorway that fits you.</p>
-          </div>
-          <div className="jg-community-grid">
-            {COMMUNITY_PATHS.map((path) => (
-              <a key={path.title} href={path.href} className="jg-community-card" target={path.external ? "_blank" : undefined} rel={path.external ? "noopener noreferrer" : undefined}>
-                <span>{path.tag}</span><h3>{path.title}</h3><p>{path.body}</p><b>{path.cta} →</b>
-              </a>
-            ))}
-          </div>
-        </section>
-
-        <section id="newsletter" className="jg-section jg-newsletter">
-          <div><span className="jg-eyebrow">Field notes, not hype</span><h2>Follow the experiment from the beginning.</h2><p>Occasional progress reports, research decisions, and invitations to early tests.</p></div>
-          <SectionBoundary label="Newsletter signup"><NewsletterSignup /></SectionBoundary>
-        </section>
-
-        <section id="lab" className="jg-section">
-          <div className="jg-section-heading">
-            <span className="jg-eyebrow">Open prototype lab</span><h2>Explore the ideas behind the network.</h2>
-            <p>These interactive demonstrations show the direction of travel. Simulators are labeled as simulations; they are not evidence of a public network.</p>
-          </div>
-          <div className="jg-lab-intro">
-            <div><strong>Prompt → JGC node → local Gemma → reviewed draft</strong><p>The contract playground currently produces constrained browser templates. The node already supports local Gemma inference; connecting the two safely is a future milestone.</p></div>
-            <Link href="/blog/becoming-quantum-ready" className="jg-text-link">Read the quantum-ready brief <span>↗</span></Link>
-          </div>
-          <div className="section-grid jg-lab-grid">
-            <div className="jg-span-two"><SectionBoundary label="Contract template demo"><VibePlayground /></SectionBoundary></div>
-            <div className="jg-span-two"><SectionBoundary label="Mining simulation"><MiningTelemetry /></SectionBoundary></div>
-
-          </div>
-        </section>
-
-        <section id="support" className="jg-section jg-support-grid">
-          <div><BackTheProject /></div><div id="partners"><PartnerLinks /></div>
-        </section>
-
-        <section id="hire" className="jg-hire">
-          <div className="jg-hire-copy">
-            <span className="jg-eyebrow">Fund the work by hiring the builder</span>
-            <h2>Need a clear website or a useful AI assistant?</h2>
-            <p>James Gordon is available for focused website builds, practical business automation, and ongoing AI-agent support. Paid client work directly sustains Junction Generator&apos;s development.</p>
-            <div className="jg-service-list"><span>Websites that explain and convert</span><span>Business AI assistants</span><span>Monthly maintenance and support</span></div>
-          </div>
-          <div className="jg-hire-action">
-            <p>Tell me what you need. A short description is enough to start.</p>
-            <a href="mailto:jgordon5240@gmail.com?subject=Project%20inquiry%20from%20Junction%20Generator" className="jg-button jg-button-primary">Start a conversation</a>
-            <small>jgordon5240@gmail.com</small>
-          </div>
-        </section>
-      </main>
-
-      <footer className="jg-footer">
+    <main className="wrap" id="top">
+      <section className="hero" aria-labelledby="title">
         <div>
-          <a href="#top" className="jg-brand"><span className="jg-mark" aria-hidden="true">JG</span><span><strong>Junction Generator</strong><small>Useful compute, independently verified.</small></span></a>
-          <p>Early, valueless JGTC public testnet. No JGC mainnet is deployed.</p>
+          <p className="eyebrow">Useful compute · Testnet demo</p>
+          <h1 id="title">One search.<br /><span>Two machines.</span></h1>
+          <p className="lead">Junction Generator used two hosted machines to rank {documents} public documents for six questions. Read the guides they found and check every score.</p>
+          <div className="actions">
+            <a href="#guides" className="button">Browse the guides ↓</a>
+            <Link href="/testnet" className="button secondary">Verify the run →</Link>
+          </div>
         </div>
-        <nav aria-label="Footer navigation"><Link href="/review">Independent review</Link><Link href="/community">Join community</Link><Link href="/whitepaper">Concept paper</Link><Link href="/blog">Field notes</Link><a href="https://github.com/topnodrog/junctiongenerator" target="_blank" rel="noopener noreferrer">GitHub</a><a href="#hire">Hire James</a></nav>
-        <span>© 2026 Junction Generator</span>
-      </footer>
-    </>
+        <WorkFigure />
+      </section>
+
+      <aside className="status-line" id="status">
+        <strong>Mainnet blocked</strong>
+        <span>{signed} of {gates.gates.length} gates have signed evidence. {gates.baselineMissingGates.length} engineering checks remain open.</span>
+        <Link href="/review#readiness">Check the gates →</Link>
+      </aside>
+
+      <section className="band" id="guides">
+        <div>
+          <p className="eyebrow">Search results</p>
+          <h2>Six starting points</h2>
+          <p>Each link opens the highest-scoring guide at the version the machines read.</p>
+          <a href={`${repository}/commit/${result.commit}`} className="mono">Source {result.commit.slice(0, 8)} ↗</a>
+        </div>
+        <ol className="guides">
+          {(Object.keys(questions) as (keyof typeof questions)[]).map((key, i) => (
+            <li key={key}><a href={`${repository}/blob/${result.commit}/${result.guides[key]}`}>
+              <span className="mono">0{i + 1}</span>{questions[key]}<span aria-hidden="true">↗</span>
+            </a></li>
+          ))}
+        </ol>
+      </section>
+
+      <section className="band" id="how-it-works">
+        <div>
+          <p className="eyebrow">What the run shows</p>
+          <h2>A result anyone can replay</h2>
+        </div>
+        <div className="stack">
+          <p>Two hosted virtual machines signed their scores with disposable keys. A fresh Linux machine recomputed the scores and included both receipts in an isolated test block. A Windows machine reproduced the block and checked it again after restart.</p>
+          <p>All four jobs ran under one project. Independent operators, payment privacy and paid work still need evidence. Test coins have no monetary value.</p>
+          <div className="links"><Link href="/testnet">View the evidence →</Link><Link href="/review">Help with review →</Link></div>
+        </div>
+      </section>
+    </main>
   );
 }

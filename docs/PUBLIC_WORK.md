@@ -10,6 +10,23 @@ Each job generates a disposable signing key in memory. Its signed test receipt c
 
 From `packages/jgc-node`, run `npm ci --ignore-scripts`, `npm run build` and `node scripts/guide-archive.mjs`. The Git checkout must contain commit `b18c9025623f203f9e2de36995e3fdb7aef7cee5`. In a shallow clone, fetch it by full hash from the project first. Add `--hosted` to also query GitHub for the exact successful jobs, source, attempt and report digest. Offline replay verifies computations and signatures only. Job history can expire.
 
+## Rebuild the portable testnet runner
+
+The [build record](evidence/runner-build.json) covers [commit 89f0884](https://github.com/topnodrog/junctiongenerator/commit/89f08842f90092d7b316a61cd614fc7d63467ca5). [Ubuntu 22.04](https://github.com/topnodrog/junctiongenerator/actions/runs/49122447051/job/151106599752) and [Ubuntu 24.04](https://github.com/topnodrog/junctiongenerator/actions/runs/49122447051/job/151106600048) produced the same ZIP and software bill of materials. A [third job](https://github.com/topnodrog/junctiongenerator/actions/runs/49122447051/job/151107072539) compared the bytes, verified the manifest and tested the extracted runner. Publishing was skipped. A local Windows build matched both files byte for byte, including a second build in a fresh checkout.
+
+Use the exact revision in a clean checkout. From `packages/jgc-node` with Git, Node 22 or 24 and Python 3.11 or later, run the following. Compare the final tree digest and the SHA-256 of both output files with the record. The GitHub download wrapper has a different digest.
+
+```text
+npm ci --ignore-scripts
+npm run release:check
+npm run release:stage -- --from-head
+npm run release:verify
+python scripts/archive-runner-release.py .tmp/release/jgc-node-v0.1.0 .tmp/runner.zip
+python scripts/release-sbom.py .tmp/release/jgc-node-v0.1.0 .tmp/runner.cdx.json
+```
+
+This is a portable testnet runner. It is separate from the volunteer Windows wallet. The project controls both hosted builds. No independent reviewer signed this comparison and no release gate accepts it alone.
+
 ## Check a new run
 
 1. Open the linked [Actions run](https://github.com/topnodrog/junctiongenerator/actions/workflows/guide-work.yml). Check the exact commit, attempt, two scoring jobs on different operating systems, replay and Windows restart. The last job name contains the SHA-256 of the canonical, key-sorted JSON report.
