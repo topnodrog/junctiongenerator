@@ -22,12 +22,13 @@ import { MAINNET_NETWORK, networkGenesisHash } from "../config/networks.js";
 import { evaluateProofRegistryManifest } from "../crypto/proof-registry.js";
 
 const COMMIT = "a".repeat(40);
-const SHA = "b".repeat(64);
 const NOW = Date.UTC(2027, 0, 25, 12, 0, 0);
 const ciRun = "https://github.com/topnodrog/junctiongenerator/actions/runs/42/attempts/1";
 const evidenceRoot = mkdtempSync(join(tmpdir(), "jg-gate-test-"));
 afterAll(() => rmSync(evidenceRoot, { recursive: true, force: true }));
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
+
+const SHA = hash("test-only archive");
 
 interface TestKey extends TrustedKey { privateKeyPem: string }
 
@@ -85,7 +86,7 @@ function proofRegistry() {
 
 const context = { evidenceRoot, proofRegistry: proofRegistry() };
 const repo = { full_name: "topnodrog/junctiongenerator" };
-const run = { id: 42, run_attempt: 1, head_sha: COMMIT, conclusion: "success", status: "completed",
+const run = { path: ".github/workflows/jgc-node-release.yml", id: 42, run_attempt: 1, head_sha: COMMIT, conclusion: "success", status: "completed",
   repository: repo, head_repository: repo };
 const fetchRun = jest.spyOn(globalThis, "fetch");
 beforeEach(() => { fetchRun.mockReset().mockImplementation(async () => Response.json(run)); });
@@ -104,14 +105,41 @@ function soakFixture() {
   };
 }
 
+function rebuildFixture(manifestChange = {}, bomChange = {}, rebuildChange = {}): Record<string, string> {
+  const file = { path: "dist/node.js", sha256: hash("test-only node") };
+  const manifest = JSON.stringify({
+    manifestVersion: 2, commit: COMMIT, network: MAINNET_NETWORK.chainId,
+    genesisHash: networkGenesisHash(MAINNET_NETWORK), proofMode: MAINNET_NETWORK.proofMode,
+    bootstrap: "operator-supplied", files: [file], fileCount: 1,
+    treeSha256: hash(file.sha256 + "  " + file.path + "\n"), ...manifestChange,
+  });
+  const sbom = JSON.stringify({
+    bomFormat: "CycloneDX", components: [{ name: "fixture" }],
+    metadata: { component: { properties: [
+      { name: "jgc:release:commit", value: COMMIT },
+      { name: "jgc:release:manifest:sha256", value: hash(manifest) },
+    ] } }, ...bomChange,
+  });
+  const builds = [reviewer, secondReviewer].map(key => ({
+    reviewerKeyId: key.keyId, artifactSha256: SHA, manifestSha256: hash(manifest), sbomSha256: hash(sbom),
+  }));
+  return {
+    "release-archive": "test-only archive", "release-manifest": manifest, sbom,
+    "independent-rebuild-attestation": JSON.stringify({
+      kind: "jgc-independent-rebuild/v1", releaseCommit: COMMIT, builds, ...rebuildChange,
+    }),
+  };
+}
+
 function evidenceRecord(gate: MainnetGateKey): SignedEnvelope<GateEvidencePayload> {
   const requirement = GATE_EVIDENCE_REQUIREMENTS[gate];
-  const signers = gate === "proofSystem" ? [reviewer, secondReviewer]
+  const rebuild = gate === "reproducibleArtifacts" ? rebuildFixture() : undefined;
+  const signers = gate === "proofSystem" || rebuild ? [reviewer, secondReviewer]
     : requirement.requiresIndependentReview ? [reviewer, releaseA] : [releaseA, releaseB];
   mkdirSync(join(evidenceRoot, gate), { recursive: true });
   const artifacts = requirement.requiredArtifacts.map(kind => {
     const path = gate + "/" + kind;
-    const body = kind === "proof-registry" ? JSON.stringify(proofRegistry())
+    const body = rebuild ? rebuild[kind] : kind === "proof-registry" ? JSON.stringify(proofRegistry())
       : kind === "soak-evidence" ? JSON.stringify(soakFixture()) : path;
     writeFileSync(join(evidenceRoot, path), body);
     return { kind, path, sha256: hash(body) };
@@ -128,7 +156,7 @@ function evidenceRecord(gate: MainnetGateKey): SignedEnvelope<GateEvidencePayloa
     verificationCommands: [...requirement.verificationCommands],
     ...(requirement.requiresIndependentReview ? {
       externalReview: {
-        reportSha256: artifacts.find(a => a.kind.startsWith("external-"))!.sha256,
+        reportSha256: artifacts.find(a => a.kind.startsWith("external-") || a.kind === "independent-rebuild-attestation")!.sha256,
         reviewerKeyIds: signers.filter(s => s.role === "independent-reviewer").map(s => s.keyId),
         findings: "none-high-or-critical" as const,
       },
@@ -355,6 +383,41 @@ describe("gate closure and signed launch control", () => {
     expect(await checkCI()).toBe(false);
   });
 
+  it("binds two independent rebuilds to mainnet, the exact bytes, inventory and release workflow", async () => {
+    const trust = evaluateLaunchPolicy(policy);
+    const { payload } = evidenceRecord("reproducibleArtifacts");
+    async function check(files: Record<string, string>, signers = [reviewer, secondReviewer]) {
+      const artifacts = payload.artifacts.map(({ path, kind }) => {
+        writeFileSync(join(evidenceRoot, path), files[kind]);
+        return { kind, path, sha256: hash(files[kind]) };
+      });
+      const externalReview = { ...payload.externalReview!,
+        reportSha256: artifacts.find(a => a.kind === "independent-rebuild-attestation")!.sha256 };
+      const data = ledger([signedRecord({ ...payload, artifacts, externalReview }, signers)]);
+      return (await evaluateGateLedger(data, trust, COMMIT, context)).gates.reproducibleArtifacts.evidenceSatisfied;
+    }
+    const files = rebuildFixture();
+    const { builds } = JSON.parse(files["independent-rebuild-attestation"]);
+    for (const change of [{ network: "jgtc-testnet-v2" }, { proofMode: "simnet-receipts-v1" }, { commit: "e".repeat(40) },
+      { genesisHash: SHA }, { fileCount: 0 }, { treeSha256: SHA }, { seeds: [] }]) {
+      expect(await check(rebuildFixture(change))).toBe(false);
+    }
+    for (const bom of [{ components: [] }, { metadata: {} }, { bomFormat: "other" }]) {
+      expect(await check(rebuildFixture({}, bom))).toBe(false);
+    }
+    for (const change of [{ releaseCommit: "e".repeat(40) }, { builds: builds.slice(1) },
+      { builds: [builds[0], builds[0]] }, { builds: [builds[0], { ...builds[1], reviewerKeyId: releaseA.keyId }] },
+      { builds: [builds[0], { ...builds[1], sbomSha256: SHA }] }]) {
+      expect(await check(rebuildFixture({}, {}, change))).toBe(false);
+    }
+    expect(await check({ ...files, "release-archive": "different archive" })).toBe(false);
+    expect(await check(files, [releaseA, releaseB])).toBe(false);
+    expect(fetchRun).not.toHaveBeenCalled();
+    fetchRun.mockResolvedValueOnce(Response.json({ ...run, path: ".github/workflows/website-ci.yml" }));
+    expect(await check(files)).toBe(false);
+    expect(await check(files)).toBe(true);
+  });
+
   it("rejects signed single-host, synthetic, short and nonconserving soak reports", async () => {
     const { payload } = evidenceRecord("soloSoak");
     const archive = payload.artifacts.find(a => a.kind === "soak-evidence")!;
@@ -414,7 +477,8 @@ describe("gate closure and signed launch control", () => {
     expect(mismatch.reasons).toContain("release artifact SHA-256 does not match the signed launch record");
     const matching = await evaluateLaunchRequest({ ...request, artifactSha256 });
     expect(missing.reasons).toEqual([...matching.reasons, "release artifact SHA-256 is missing or malformed"]);
-    expect(mismatch.reasons).toEqual([...matching.reasons, "release artifact SHA-256 does not match the signed launch record"]);
+    expect(mismatch.gates.reproducibleArtifacts.evidenceSatisfied).toBe(false);
+    expect(matching.gates.reproducibleArtifacts.evidenceSatisfied).toBe(true);
   });
 
   it("rejects tampered records, duplicate signers, wrong genesis and stale windows", async () => {

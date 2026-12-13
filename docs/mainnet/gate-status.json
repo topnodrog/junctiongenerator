@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-13T09:20:33.377Z",
+  "generatedAt": "2026-12-13T22:03:47.120Z",
   "network": "jgc-mainnet-v3",
   "ready": false,
   "policy": {
@@ -253,17 +253,19 @@
         "no signed evidence record"
       ],
       "owner": "Release engineer",
-      "deliverable": "Two independent rebuilds with identical digests and signatures",
+      "deliverable": "Two independent reviewers from different organizations must rebuild and sign the same mainnet archive, manifest and software inventory.",
       "requiredArtifacts": [
+        "release-archive",
         "release-manifest",
         "sbom",
         "independent-rebuild-attestation"
       ],
       "verificationCommands": [
         "npm run release:check",
+        "npm run release:stage -- --from-head",
         "npm run release:verify"
       ],
-      "requiresIndependentReview": false
+      "requiresIndependentReview": true
     },
     {
       "gate": "soloSoak",

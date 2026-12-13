@@ -104,7 +104,7 @@ Rules enforced by `evaluateGateLedger()`:
 
 - `artifacts[].kind` set must equal the requirement's set exactly (no extra/missing kinds).
 - `verificationCommands` must equal the requirement's list exactly.
-- Stage an immutable archive beside the ledger or supply `--evidence-root <directory>`. Use relative paths with forward slashes. Empty files, links, traversal, repeated kinds, reused bytes within a gate and SHA-256 mismatches fail. Hash the exact stored bytes, including line endings. The registry and structured soak summary are JSON files of at most 2 MiB each.
+- Stage an immutable archive beside the ledger or supply `--evidence-root <directory>`. Use relative paths with forward slashes. Empty files, links, traversal, repeated kinds, reused bytes within a gate and SHA-256 mismatches fail. Hash the exact stored bytes, including line endings. Each structured JSON artifact has a 2 MiB limit.
 - Supply a nonzero 40-character release commit shared by the ledger, signed records and launch record. A malformed ledger cannot show any accepted gate.
 - The verifier checks the exact public GitHub Actions attempt at that commit. An outage, expired history, wrong source or failed run blocks verification. Only public run IDs and attempt numbers go to the GitHub API. The check proves the run succeeded. Reviewers must inspect the steps, rerun the commands and establish what the artifacts actually demonstrate.
 - Every gate requires at least two distinct trusted signatures. An external review digest must match the actual report file. The proof registry, ceremony transcript, report and both or all named cryptographic reviewers must agree with the release manifest.
@@ -131,6 +131,17 @@ The next signer adds a signature with `--append true` over the identical canonic
 For `soloSoak`, include a redacted immutable log, inventory, restore and failure drill evidence, an independent report and a structured `soak-evidence` summary. Bind the summary to `kind: "jgc-release-soak/v1"`, the release commit, compiled genesis hash and strict proof mode. Record `headerClock: "wall"`, `acceleratedHosts`, `acceleratedBlocks` and the real-cadence monotonic `elapsedMs`. Acceleration needs at least two hosts and 100,000 blocks.
 
 The `checkpoints` array records increasing settlement boundaries over at least 72 measured hours and three cycles. Each entry contains an observed UTC `at`, `height`, agreed tip `hash`, number of agreeing `hosts` (at least two) and `supplyConserved`. Operators independently check host separation, log continuity, restart, restore, seed loss and reorg recovery before signing. Keep machine identities private. Neither a local simulation nor a synthetic header clock qualifies.
+
+### 4.5 Check independent rebuilds
+
+For `reproducibleArtifacts`, require the exact successful `jgc-node-release.yml` attempt for the signed commit. Collect four files.
+
+1. The `release-archive` must have the same SHA-256 as the artifact presented for launch.
+2. The `release-manifest` must be the V2 inventory for that commit, mainnet chain, genesis and strict proof mode. Recompute the sorted file tree hash. Keep peer addresses out of the package.
+3. The `sbom` must be a nonempty CycloneDX inventory. The component properties `jgc:release:commit` and `jgc:release:manifest:sha256` bind it to the commit and exact manifest bytes.
+4. The `independent-rebuild-attestation` is a JSON object with `kind` equal to `jgc-independent-rebuild/v1`, `releaseCommit` and a `builds` array. Each entry includes `reviewerKeyId`, `artifactSha256`, `manifestSha256` and `sbomSha256`. All three digests must match the supplied files. Use the attestation's digest as `externalReview.reportSha256`.
+
+At least two independent reviewers from distinct organizations must each perform a clean rebuild, check the extracted contents and inventory, and sign the gate envelope. List precisely those key IDs in the attestation and external review. Keep machine and operator details private. The verifier checks the signed identities and digests. Human reviewers must establish actual independence, inspect the archive and confirm that the inventory is complete. The [public testnet comparison](../PUBLIC_WORK.md) carries no mainnet credit.
 
 ## 5. Proof registry gate (special case)
 

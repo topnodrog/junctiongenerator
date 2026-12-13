@@ -9,6 +9,8 @@ import type { GateArtifact, GateEvidencePayload } from "./mainnet-launch-control
 export interface GateEvidenceContext {
   readonly evidenceRoot?: string;
   readonly proofRegistry?: unknown;
+  /** SHA-256 independently computed from the selected launch archive, when present. */
+  readonly artifactSha256?: string;
 }
 
 // The operator selects an immutable archive. Signed records can only name regular
@@ -24,7 +26,7 @@ function verifyFile(root: string, artifact: GateArtifact): unknown {
     if (lstatSync(path).isSymbolicLink()) throw Error();
   }
   const before = lstatSync(path, { bigint: true });
-  const json = artifact.kind === "proof-registry" || artifact.kind === "soak-evidence";
+  const json = ["proof-registry", "soak-evidence", "release-manifest", "sbom", "independent-rebuild-attestation"].includes(artifact.kind);
   if (!before.isFile() || before.size === 0n || (json && before.size > 2_097_152n)) throw Error();
   const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
@@ -79,6 +81,55 @@ function validSoak(value: unknown, commit: string): boolean {
   return time - Date.parse(s.checkpoints[0].at) >= minimum;
 }
 
+// Two independent signers bind their rebuilds to the actual archive, V2 file
+// inventory and CycloneDX document. A testnet reproducibility demo cannot qualify.
+function validRebuild(
+  commit: string, parsed: Map<string, unknown>, digests: Map<string, string>,
+  reviewers: readonly string[], suppliedArchive?: string,
+): boolean {
+  const m = parsed.get("release-manifest") as Record<string, unknown> | null;
+  if (m?.manifestVersion !== 2 || m.commit !== commit || m.network !== MAINNET_NETWORK.chainId
+      || m.genesisHash !== networkGenesisHash(MAINNET_NETWORK) || m.proofMode !== MAINNET_NETWORK.proofMode
+      || m.bootstrap !== "operator-supplied" || "seeds" in m
+      || !Array.isArray(m.files) || m.files.length === 0 || m.files.length !== m.fileCount) return false;
+  const tree = createHash("sha256");
+  let previous = "";
+  for (const file of m.files) {
+    if (typeof file?.path !== "string" || file.path <= previous || /[\\:\x00-\x1f]/.test(file.path)
+        || file.path.split("/").some((part: string) => !part || part === "." || part === "..")
+        || typeof file.sha256 !== "string" || !/^(?!0{64})[0-9a-f]{64}$/.test(file.sha256)) return false;
+    previous = file.path;
+    tree.update(file.sha256 + "  " + file.path + "\n");
+  }
+  if (m.treeSha256 !== tree.digest("hex")) return false;
+
+  const bom = parsed.get("sbom") as { bomFormat?: unknown; components?: unknown;
+    metadata?: { component?: { properties?: unknown } } } | null;
+  const properties = bom?.metadata?.component?.properties;
+  if (bom?.bomFormat !== "CycloneDX" || !Array.isArray(bom.components) || !bom.components.length
+      || !Array.isArray(properties)) return false;
+  const property = (name: string, expected: string) => {
+    const matches = properties.filter(p => p?.name === name);
+    return matches.length === 1 && matches[0].value === expected;
+  };
+  const manifest = digests.get("release-manifest")!;
+  if (!property("jgc:release:commit", commit) || !property("jgc:release:manifest:sha256", manifest)) return false;
+
+  const record = parsed.get("independent-rebuild-attestation") as Record<string, unknown> | null;
+  const archive = digests.get("release-archive");
+  if ((suppliedArchive !== undefined && archive !== suppliedArchive) || record?.kind !== "jgc-independent-rebuild/v1"
+      || record.releaseCommit !== commit || !Array.isArray(record.builds)
+      || record.builds.length < 2 || record.builds.length !== reviewers.length) return false;
+  const seen = new Set<string>();
+  for (const build of record.builds) {
+    if (!reviewers.includes(build?.reviewerKeyId) || seen.has(build.reviewerKeyId)
+        || build.artifactSha256 !== archive || build.manifestSha256 !== manifest
+        || build.sbomSha256 !== digests.get("sbom")) return false;
+    seen.add(build.reviewerKeyId);
+  }
+  return true;
+}
+
 /** Only called after validating signatures and the exact artifact kinds. */
 export function verifyGateFiles(payload: GateEvidencePayload, context: GateEvidenceContext): string[] {
   if (!context.evidenceRoot) return ["evidence archive is missing"];
@@ -86,11 +137,11 @@ export function verifyGateFiles(payload: GateEvidencePayload, context: GateEvide
   try { root = realpathSync(context.evidenceRoot); }
   catch { return ["evidence archive is unavailable"]; }
   const digests = new Map<string, string>();
-  let registry: ProofRegistryManifest | undefined;
+  const files = new Map<string, unknown>();
   for (const artifact of payload.artifacts) {
     try {
       const parsed = verifyFile(root, artifact);
-      if (artifact.kind === "proof-registry") registry = parsed as ProofRegistryManifest;
+      if (parsed !== undefined) files.set(artifact.kind, parsed);
       if (artifact.kind === "soak-evidence" && !validSoak(parsed, payload.releaseCommit)) {
         return ["release soak needs multi-host acceleration and 72 measured hours spanning three settlement cycles"];
       }
@@ -102,10 +153,16 @@ export function verifyGateFiles(payload: GateEvidencePayload, context: GateEvide
   if (new Set(digests.values()).size !== digests.size) return ["distinct artifact kinds reuse the same bytes"];
   const review = payload.externalReview;
   if (review && review.reportSha256 !== (digests.get("external-crypto-review")
-      ?? digests.get("external-review-reports") ?? digests.get("external-review"))) {
+      ?? digests.get("external-review-reports") ?? digests.get("external-review")
+      ?? digests.get("independent-rebuild-attestation"))) {
     return ["review digest does not match the signed report file"];
   }
+  if (payload.gate === "reproducibleArtifacts"
+      && !validRebuild(payload.releaseCommit, files, digests, review?.reviewerKeyIds ?? [], context.artifactSha256)) {
+    return ["two independent signed rebuilds must match the mainnet archive, manifest and SBOM"];
+  }
   if (payload.gate === "proofSystem") {
+    const registry = files.get("proof-registry") as ProofRegistryManifest | undefined;
     const evaluated = evaluateProofRegistryManifest(registry);
     if (!registry || evaluated.status !== "reviewed"
         || evaluated.registrySha256 !== evaluateProofRegistryManifest(context.proofRegistry).registrySha256

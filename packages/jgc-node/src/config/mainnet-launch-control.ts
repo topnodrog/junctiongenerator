@@ -174,10 +174,10 @@ export const GATE_EVIDENCE_REQUIREMENTS: Readonly<Record<MainnetGateKey, GateReq
   reproducibleArtifacts: {
     summary: "Clean rebuilds produce matching signed binaries, containers, SBOMs and genesis manifests.",
     owner: "Release engineer",
-    deliverable: "Two independent rebuilds with identical digests and signatures",
-    requiredArtifacts: ["release-manifest", "sbom", "independent-rebuild-attestation"],
-    verificationCommands: ["npm run release:check", "npm run release:verify"],
-    requiresIndependentReview: false,
+    deliverable: "Two independent reviewers from different organizations must rebuild and sign the same mainnet archive, manifest and software inventory.",
+    requiredArtifacts: ["release-archive", "release-manifest", "sbom", "independent-rebuild-attestation"],
+    verificationCommands: ["npm run release:check", "npm run release:stage -- --from-head", "npm run release:verify"],
+    requiresIndependentReview: true,
   },
   soloSoak: {
     summary: "Owner-controlled multi-host accelerated and real-cadence rehearsals with immutable evidence.",
@@ -444,19 +444,20 @@ export interface GateLedgerEvaluation {
 }
 
 // Only confirm a signed project run after checking the underlying evidence files.
-async function successfulAttempt(url: string, commit: string): Promise<boolean> {
+async function successfulAttempt(url: string, commit: string): Promise<string | null> {
   const [, id, attempt] = CI_ATTEMPT.exec(url)!;
   const repo = "topnodrog/junctiongenerator";
   try {
     const response = await fetch("https://api.github.com/repos/" + repo + "/actions/runs/" + id + "/attempts/" + attempt,
       { redirect: "error", signal: AbortSignal.timeout(15000) });
-    if (!response.ok) return false;
-    const run = await response.json() as { id: number; run_attempt: number; status: string; conclusion: string;
+    if (!response.ok) return null;
+    const run = await response.json() as { path: string; id: number; run_attempt: number; status: string; conclusion: string;
       repository: { full_name: string }; head_repository: { full_name: string }; head_sha: string };
     return String(run.id) === id && String(run.run_attempt) === attempt && run.status === "completed"
       && run.conclusion === "success" && run.head_sha === commit
-      && run.repository.full_name === repo && run.head_repository.full_name === repo;
-  } catch { return false; }
+      && run.repository.full_name === repo && run.head_repository.full_name === repo
+      && typeof run.path === "string" && run.path.startsWith(".github/workflows/") ? run.path : null;
+  } catch { return null; }
 }
 
 export async function evaluateGateLedger(
@@ -465,7 +466,7 @@ export async function evaluateGateLedger(
   releaseCommit?: string,
   context: GateEvidenceContext = {},
 ): Promise<GateLedgerEvaluation> {
-  const runs = new Map<string, boolean>();
+  const runs = new Map<string, string | null>();
   const reasons: string[] = [];
   const states = {} as Record<MainnetGateKey, GateEvidenceState>;
   const records = new Map<MainnetGateKey, SignedEnvelope<GateEvidencePayload>>();
@@ -533,7 +534,9 @@ export async function evaluateGateLedger(
       if (JSON.stringify(actualCommands) !== JSON.stringify(expectedCommands)) {
         gateReasons.push("verification commands do not match the gate contract");
       }
-      const envelope = verifyEnvelope(record, policyEval, "jgc-gate-evidence", MIN_GATE_SIGNATURES, requirement.requiresIndependentReview);
+      const envelope = verifyEnvelope(record, policyEval, "jgc-gate-evidence", MIN_GATE_SIGNATURES,
+        gate === "reproducibleArtifacts" ? 2 : requirement.requiresIndependentReview);
+      const signingReviewers = envelope.signers.filter(key => key.role === "independent-reviewer").map(key => key.keyId);
       if (!envelope.valid) gateReasons.push(...envelope.reasons);
       if (requirement.requiresIndependentReview) {
         if (!p.externalReview || typeof p.externalReview.reportSha256 !== "string" || !SHA256.test(p.externalReview.reportSha256)
@@ -546,9 +549,7 @@ export async function evaluateGateLedger(
           if (namedReviewers.size !== p.externalReview.reviewerKeyIds.length) {
             gateReasons.push("independent review attestation lists a reviewer more than once");
           }
-          const signingReviewers = new Set(envelope.signers.filter((key) => key.role === "independent-reviewer")
-            .map((key) => key.keyId));
-          if (p.externalReview.reviewerKeyIds.some((id) => !signingReviewers.has(id))) {
+          if (p.externalReview.reviewerKeyIds.some((id) => !signingReviewers.includes(id))) {
             gateReasons.push("each named reviewer must provide a valid independent reviewer signature");
           }
         }
@@ -558,7 +559,11 @@ export async function evaluateGateLedger(
       if (!gateReasons.length) gateReasons.push(...verifyGateFiles(p, context));
       if (!gateReasons.length) {
         if (!runs.has(p.ciRun)) runs.set(p.ciRun, await successfulAttempt(p.ciRun, p.releaseCommit));
-        if (!runs.get(p.ciRun)) gateReasons.push("successful project CI for this release was not confirmed");
+        const workflow = runs.get(p.ciRun);
+        if (!workflow) gateReasons.push("successful project CI for this release was not confirmed");
+        else if (gate === "reproducibleArtifacts" && workflow !== ".github/workflows/jgc-node-release.yml") {
+          gateReasons.push("the runner release workflow must pass for this commit");
+        }
       }
     }
     states[gate] = {
@@ -619,8 +624,6 @@ export async function evaluateLaunchRequest(input: GateEvidenceContext & {
   launchRecord: unknown;
   ledger: unknown;
   proofRegistry: unknown;
-  /** SHA-256 independently computed from the release artifact being evaluated. */
-  artifactSha256?: string;
   now?: number;
 }): Promise<LaunchEvaluation> {
   const reasons: string[] = [];
