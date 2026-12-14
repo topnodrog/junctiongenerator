@@ -13,7 +13,7 @@ export interface TestnetOptions {
   produce: boolean;
   participate: boolean;
   blockIntervalSec: number;
-  /** Optional second listener exposing only /healthz, /explorer and /balance. */
+  /** Optional second listener exposing only /healthz and aggregate /explorer. */
   publicApiHost?: string;
   publicApiPort?: number;
   /** Bearer token for private /status routes (never used by the browser panel). */

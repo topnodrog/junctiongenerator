@@ -5,6 +5,7 @@ on:
     paths: &paths
       - "packages/jgc-node/deploy/selfhosted/**"
       - "packages/jgc-node/scripts/check-observer-sync*.mjs"
+      - "packages/jgc-node/scripts/check-seed-backup.test.mjs"
       - "packages/jgc-node/src/network/**"
       - "packages/jgc-node/src/ops/soak-evidence.ts"
       - "packages/jgc-node/src/config/testnet-options.ts"
@@ -71,6 +72,8 @@ jobs:
         run: node scripts/infra-guard.mjs
       - name: Provider-neutral monitor tests
         run: node --test deploy/selfhosted/monitor.test.mjs
+      - name: Restore the signed test block from a network-isolated seed volume
+        run: node --test scripts/check-seed-backup.test.mjs
       - name: Single-host WSS rehearsal with a disposable certificate and signed test block
         run: node --test scripts/check-observer-sync.test.mjs
       - name: Proof registry is still blocked
