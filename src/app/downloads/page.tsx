@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import Commands from "@/components/Commands";
-import { checkout, source } from "@/lib/project";
+import { source } from "@/lib/project";
 
 export const metadata: Metadata = {
   title: "Node downloads | Junction Generator",
@@ -21,11 +21,10 @@ export default function DownloadsPage() {
       </header>
       <section className="band" id="observer">
         <div><p className="eyebrow">For developers</p><h2>Try a local observer</h2>
-          <p>Use Git and Node.js 22 or 24. This starts a standalone test node when no seed is configured. No wallet or recovery words are needed.</p>
+          <p>Use Git and Node.js 22 or 24 in a fresh folder with no <code>JGC_</code> environment settings. No wallet or recovery words are needed.</p>
         </div>
         <div className="stack">
-          <Commands text={`${checkout}
-npm run testnet:public`} />
+          <Commands text="npm run testnet:public -- --seed-only" />
           <p>Use Ctrl+C to stop. A fresh standalone observer stays at genesis until it connects to a peer. For coordinated testing use a trusted operator’s secure WebSocket address.</p>
           <a href={`${source}/packages/jgc-node/docs/RUN-A-NODE.md`}>Read the node guide ↗</a>
         </div>

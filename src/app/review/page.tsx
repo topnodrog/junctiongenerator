@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import Commands from "@/components/Commands";
-import { build, checkout, gates, repository, signed, source } from "@/lib/project";
+import { build, gates, repository, signed, source } from "@/lib/project";
 
 const names: Record<string, string> = {
   proofSystem: "Proof system", postQuantumSecurity: "Post-quantum security",
@@ -38,10 +38,11 @@ export default function ReviewPage() {
         <div className="gates">
           {gates.gates.map(gate => (
             <details key={gate.gate}>
-              <summary>{names[gate.gate] || gate.gate}<small>{gate.evidenceSatisfied ? "Evidence accepted" : "Evidence needed"}</small></summary>
+              <summary>{names[gate.gate] || gate.gate}<small>{gate.missingTests.length ? "Test missing" : gate.evidenceSatisfied ? "Evidence accepted" : "Evidence needed"}</small></summary>
               <div className="stack">
                 <p>{gate.deliverable}</p>
                 <p>Engineering baseline {gate.baselineGate ? "met" : "open"}. {gate.requiresIndependentReview && "Independent review required."}</p>
+                {gate.missingTests.map(path => <p key={path}>Required test missing from this revision <code>{path}</code></p>)}
                 <strong>Required files</strong>
                 <ul>{gate.requiredArtifacts.map(file => <li key={file}><code>{file}</code></li>)}</ul>
                 <strong>Verification commands</strong>
@@ -54,12 +55,11 @@ export default function ReviewPage() {
       </section>
       <section className="band" id="rebuild">
         <div><p className="eyebrow">02 / Rebuild</p><h2>Rebuild the node</h2>
-          <p>Use Git and Node.js 22 or 24 to reproduce the recorded testnet build. These commands check the gates at that earlier revision.</p>
+          <p>Use Git and Node.js 22 or 24 to reproduce the recorded testnet build and check its launch gates.</p>
           <a href={`${source}/docs/mainnet/REVIEW_PACK.md`}>Review instructions ↗</a>
         </div>
         <div className="stack">
-          <Commands text={`${checkout}
-npm run release:check
+          <Commands text={`npm run release:check
 npm run release:stage -- --from-head
 npm run release:verify
 node scripts/gate-status.mjs --check-snapshot
