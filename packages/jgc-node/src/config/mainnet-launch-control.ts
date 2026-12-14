@@ -1,5 +1,6 @@
 import { createHash, createPrivateKey, createPublicKey, sign, verify } from "node:crypto";
 import { verifyGateFiles, type GateEvidenceContext } from "./gate-artifacts.js";
+import { CI_ATTEMPT, rebuildDigest, releaseFiles, successfulAttempt, type VerifiedAttempt } from "./gate-ci.js";
 import {
   MAINNET_GATE_KEYS,
   MAINNET_READINESS,
@@ -35,7 +36,6 @@ export const LAUNCH_CONTROL_SCHEMA_VERSION = 1;
 export const MIN_GATE_SIGNATURES = 2;
 const SHA256 = /^(?!0{64})[0-9a-f]{64}$/;
 const COMMIT = /^(?!0{40})[0-9a-f]{40}$/;
-const CI_ATTEMPT = /^https:\/\/github\.com\/topnodrog\/junctiongenerator\/actions\/runs\/([1-9]\d{0,18})\/attempts\/([1-9]\d{0,5})$/;
 const BASE64_ED25519 = /^[A-Za-z0-9+/]{86}==$/;
 
 export type ReviewerRole = "release-signer" | "independent-reviewer";
@@ -449,49 +449,13 @@ export function requiredTests(gate: MainnetGateKey): string[] {
     .flatMap(command => command.split(" ").filter(arg => arg.startsWith("src/tests/")));
 }
 
-const repo = "topnodrog/junctiongenerator";
-const project = (path: string) => fetch("https://api.github.com/repos/" + repo + path,
-  { redirect: "error", signal: AbortSignal.timeout(15000) });
-
-// A green workflow may have run before a required suite even existed.
-async function releaseFiles(commit: string): Promise<Set<string>> {
-  const paths = new Set<string>();
-  try {
-    const response = await project("/git/trees/" + commit + "?recursive=1");
-    if (!response.ok) return paths;
-    const result = await response.json() as { truncated: boolean; tree: unknown[] };
-    if (result.truncated !== false || !Array.isArray(result.tree)) return paths;
-    for (const entry of result.tree) {
-      const file = entry as { type: string; mode: string; size: number; path: string };
-      if (file?.type === "blob" && (file.mode === "100644" || file.mode === "100755")
-          && Number.isSafeInteger(file.size) && file.size > 0) paths.add(file.path);
-    }
-  } catch { paths.clear(); }
-  return paths;
-}
-
-// Only confirm a signed project run after checking the underlying evidence files.
-async function successfulAttempt(url: string, commit: string): Promise<string | null> {
-  const [, id, attempt] = CI_ATTEMPT.exec(url)!;
-  try {
-    const response = await project("/actions/runs/" + id + "/attempts/" + attempt);
-    if (!response.ok) return null;
-    const run = await response.json() as { path: string; id: number; run_attempt: number; status: string; conclusion: string;
-      repository: { full_name: string }; head_repository: { full_name: string }; head_sha: string };
-    return String(run.id) === id && String(run.run_attempt) === attempt && run.status === "completed"
-      && run.conclusion === "success" && run.head_sha === commit
-      && run.repository.full_name === repo && run.head_repository.full_name === repo
-      && typeof run.path === "string" && run.path.startsWith(".github/workflows/") ? run.path : null;
-  } catch { return null; }
-}
-
 export async function evaluateGateLedger(
   ledger: unknown,
   policyEval: PolicyEvaluation,
   releaseCommit?: string,
   context: GateEvidenceContext = {},
 ): Promise<GateLedgerEvaluation> {
-  const runs = new Map<string, string | null>();
+  const runs = new Map<string, VerifiedAttempt | null>();
   let files: Set<string> | undefined;
   const reasons: string[] = [];
   const states = {} as Record<MainnetGateKey, GateEvidenceState>;
@@ -588,10 +552,11 @@ export async function evaluateGateLedger(
         const workflow = runs.get(p.ciRun);
         const tests = requiredTests(gate);
         if (!workflow) gateReasons.push("successful project CI for this release was not confirmed");
-        else if (gate === "reproducibleArtifacts" && workflow !== ".github/workflows/jgc-node-release.yml") {
-          gateReasons.push("the runner release workflow must pass for this commit");
-        } else if (![".github/workflows/jgc-node-ci.yml", ".github/workflows/jgc-node-release.yml"].includes(workflow)) {
-          gateReasons.push("the node test or release workflow must pass for this commit");
+        else if (gate === "reproducibleArtifacts"
+            && (workflow.kind !== "release" || workflow.digest !== rebuildDigest(p.artifacts))) {
+          gateReasons.push("the release job must verify the signed archive, manifest and SBOM bytes");
+        } else if ((gate === "deterministicConsensus" || gate === "proofSystem") && workflow.kind !== "node") {
+          gateReasons.push("the cross-platform node suite and strict proof verification must pass");
         } else if (tests.length) {
           files ??= await releaseFiles(p.releaseCommit);
           for (const path of tests) {

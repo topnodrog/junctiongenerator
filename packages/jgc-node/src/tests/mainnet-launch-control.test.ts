@@ -87,15 +87,40 @@ function proofRegistry() {
 
 const context = { evidenceRoot, proofRegistry: proofRegistry() };
 const repo = { full_name: "topnodrog/junctiongenerator" };
-const run = { path: ".github/workflows/jgc-node-release.yml", id: 42, run_attempt: 1, head_sha: COMMIT, conclusion: "success", status: "completed",
-  repository: repo, head_repository: repo };
+const run = { path: ".github/workflows/jgc-node-ci.yml", event: "push", id: 42, run_attempt: 1, head_sha: COMMIT,
+  conclusion: "success", status: "completed", repository: repo, head_repository: repo };
+const releaseRun = { ...run, id: 43, event: "workflow_dispatch", path: ".github/workflows/jgc-node-release.yml" };
+const job = (run_id: number, name: string, os: string, ...steps: string[]) => ({
+  run_id, name, labels: [os], run_attempt: 1, head_sha: COMMIT, status: "completed", conclusion: "success",
+  steps: steps.map(name => ({ name, status: "completed", conclusion: "success" })),
+});
+const nodeJobs = [
+  ...["ubuntu-latest", "windows-latest", "macos-latest"].map(os =>
+    job(42, "Node 20 / " + os, os, "Run npm test -- --ci", "Consensus and genesis vectors")),
+  job(42, "Rust/WASM verifier", "ubuntu-latest", "Strict proof admission and complete block validation"),
+];
+function releaseJobs(digest?: string) {
+  const fixture = rebuildFixture();
+  digest ??= hash(SHA + "\n" + hash(fixture["release-manifest"]) + "\n" + hash(fixture.sbom) + "\n");
+  return [
+    ...["ubuntu-22.04", "ubuntu-24.04"].map(os => job(43, "Clean runner build / " + os, os, "Generate the ZIP and dependency inventory")),
+    job(43, "Compare independent runner archives and inventories", "ubuntu-24.04",
+      "Compare every byte of both deliverables", "Rehearse the extracted runner / " + digest),
+  ];
+}
+const jobList = (jobs: unknown[]) => Response.json({ total_count: jobs.length, jobs });
 const treeUrl = "https://api.github.com/repos/topnodrog/junctiongenerator/git/trees/" + COMMIT + "?recursive=1";
 const tree = MAINNET_GATE_KEYS.flatMap(requiredTests).map(path => ({
   path: "packages/jgc-node/" + path, type: "blob", mode: "100644", size: 400,
 }));
 const fetchRun = jest.spyOn(globalThis, "fetch");
 beforeEach(() => {
-  fetchRun.mockReset().mockImplementation(async url => Response.json(url === treeUrl ? { truncated: false, tree } : run));
+  fetchRun.mockReset().mockImplementation(async url => {
+    if (url === treeUrl) return Response.json({ truncated: false, tree });
+    const release = String(url).includes("/runs/43/");
+    if (String(url).endsWith("/jobs")) return jobList(release ? releaseJobs() : nodeJobs);
+    return Response.json(release ? releaseRun : run);
+  });
 });
 afterAll(() => fetchRun.mockRestore());
 
@@ -159,7 +184,7 @@ function evidenceRecord(gate: MainnetGateKey): SignedEnvelope<GateEvidencePayloa
     releaseCommit: COMMIT,
     summary: requirement.summary,
     artifacts,
-    ciRun,
+    ciRun: rebuild ? ciRun.replace("/42/", "/43/") : ciRun,
     verificationCommands: [...requirement.verificationCommands],
     ...(requirement.requiresIndependentReview ? {
       externalReview: {
@@ -379,16 +404,36 @@ describe("gate closure and signed launch control", () => {
     expect(fetchRun).not.toHaveBeenCalled();
     const checkCI = async () => (await evaluateGateLedger(data, trust, COMMIT, context)).gates.governance.evidenceSatisfied;
     expect(await checkCI()).toBe(true);
-    expect(fetchRun).toHaveBeenCalledTimes(2);
+    expect(fetchRun).toHaveBeenCalledTimes(3);
     expect(fetchRun.mock.calls[0][0]).toBe("https://api.github.com/repos/topnodrog/junctiongenerator/actions/runs/42/attempts/1");
-    expect(fetchRun.mock.calls[1][0]).toBe(treeUrl);
+    expect(fetchRun.mock.calls[1][0]).toBe(fetchRun.mock.calls[0][0] + "/jobs");
+    expect(fetchRun.mock.calls[2][0]).toBe(treeUrl);
     for (const fields of [{ id: 41 }, { run_attempt: 2 }, { head_sha: "c".repeat(40) },
-      { conclusion: "failure" }, { head_repository: { full_name: "other/project" } }]) {
+      { event: "pull_request" }, { event: "pull_request_target" }, { conclusion: "failure" }, { head_repository: { full_name: "other/project" } }]) {
       fetchRun.mockResolvedValueOnce(Response.json({ ...run, ...fields }));
       expect(await checkCI()).toBe(false);
     }
     fetchRun.mockRejectedValueOnce(new Error("offline"));
     expect(await checkCI()).toBe(false);
+  });
+
+  it("rejects a green workflow with missing, skipped, mixed or incomplete jobs", async () => {
+    const data = ledger([evidenceRecord("deterministicConsensus")]);
+    const check = async () => (await evaluateGateLedger(data, evaluateLaunchPolicy(policy), COMMIT, context))
+      .gates.deterministicConsensus.evidenceSatisfied;
+    const [linux, ...rest] = nodeJobs;
+    for (const change of [{ run_id: 8 }, { run_attempt: 2 }, { head_sha: "d".repeat(40) }, { status: "queued" },
+      { conclusion: "skipped" }, { labels: ["windows-latest"] }, { steps: [] },
+      { steps: linux.steps.map(step => ({ ...step, conclusion: "skipped" })) }]) {
+      fetchRun.mockResolvedValueOnce(Response.json(run)).mockResolvedValueOnce(jobList([{ ...linux, ...change }, ...rest]));
+      expect(await check()).toBe(false);
+    }
+    for (const history of [jobList(nodeJobs.slice(0, 3)), Response.json({ total_count: 55, jobs: nodeJobs }),
+      Response.json({}, { status: 404 })]) {
+      fetchRun.mockResolvedValueOnce(Response.json(run)).mockResolvedValueOnce(history);
+      expect(await check()).toBe(false);
+    }
+    expect(await check()).toBe(true);
   });
 
   it("requires the named test files at the signed commit even for a successful workflow", async () => {
@@ -399,14 +444,14 @@ describe("gate closure and signed launch control", () => {
     for (const result of [{ truncated: true, tree }, {}, { truncated: false, tree: [] },
       { truncated: false, tree: [{ ...good, size: 0 }] }, { truncated: false, tree: [{ ...good, mode: "120000" }] },
       { truncated: false, tree: [{ ...good, path: name + ".bak" }] }]) {
-      fetchRun.mockResolvedValueOnce(Response.json(run)).mockResolvedValueOnce(Response.json(result));
+      fetchRun.mockResolvedValueOnce(Response.json(run)).mockResolvedValueOnce(jobList(nodeJobs)).mockResolvedValueOnce(Response.json(result));
       expect((await check()).governance.evidenceSatisfied).toBe(false);
     }
-    fetchRun.mockResolvedValueOnce(Response.json(run)).mockRejectedValueOnce(Error("offline"));
+    fetchRun.mockResolvedValueOnce(Response.json(run)).mockResolvedValueOnce(jobList(nodeJobs)).mockRejectedValueOnce(Error("offline"));
     expect((await check()).governance.evidenceSatisfied).toBe(false);
     fetchRun.mockResolvedValueOnce(Response.json({ ...run, path: ".github/workflows/website-ci.yml" }));
     expect((await check()).governance.evidenceSatisfied).toBe(false);
-    fetchRun.mockResolvedValueOnce(Response.json({ ...run, path: ".github/workflows/jgc-node-ci.yml" }))
+    fetchRun.mockResolvedValueOnce(Response.json(run)).mockResolvedValueOnce(jobList(nodeJobs))
       .mockResolvedValueOnce(Response.json({ truncated: false, tree: tree.filter(f => !f.path.endsWith("shielded-payments.test.ts")) }));
     const result = await check();
     expect(result.paymentPrivacy.evidenceSatisfied).toBe(false);
@@ -445,6 +490,10 @@ describe("gate closure and signed launch control", () => {
     expect(fetchRun).not.toHaveBeenCalled();
     fetchRun.mockResolvedValueOnce(Response.json({ ...run, path: ".github/workflows/website-ci.yml" }));
     expect(await check(files)).toBe(false);
+    for (const jobs of [releaseJobs(SHA), releaseJobs().slice(1), releaseJobs().slice(0, 2)]) {
+      fetchRun.mockResolvedValueOnce(Response.json(releaseRun)).mockResolvedValueOnce(jobList(jobs));
+      expect(await check(files)).toBe(false);
+    }
     expect(await check(files)).toBe(true);
   });
 

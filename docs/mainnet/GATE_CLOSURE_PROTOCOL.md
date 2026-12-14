@@ -107,7 +107,8 @@ Rules enforced by `evaluateGateLedger()`:
 - `verificationCommands` must equal the requirement's list exactly.
 - Stage an immutable archive beside the ledger or supply `--evidence-root <directory>`. Use relative paths with forward slashes. Empty files, links, traversal, repeated kinds, reused bytes within a gate and SHA-256 mismatches fail. Hash the exact stored bytes, including line endings. Each structured JSON artifact has a 2 MiB limit.
 - Supply a nonzero 40-character release commit shared by the ledger, signed records and launch record. A malformed ledger cannot show any accepted gate.
-- Use an exact successful public GitHub Actions attempt of `jgc-node-ci.yml` or `jgc-node-release.yml` at that commit. Rebuilds require the release workflow. The verifier checks the public run ID, attempt and commit. Failed runs, unrelated workflows, wrong sources and unavailable evidence block verification.
+- Use one complete successful public push or manual dispatch at the signed commit. [Pull-request checkouts can test a merge commit](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request). Partial reruns, skipped required steps, missing job history and mixed commits or attempts fail verification.
+- `jgc-node-ci.yml` must show successful suite and vector checks on Linux, macOS and Windows plus strict Rust/WASM proof admission. Use it for proof-system and deterministic-consensus evidence. Rebuilds need `jgc-node-release.yml`. Other gates can use either workflow as CI support alongside their required signed files.
 - `missingTests` names any required suites missing or empty in the checkout. For signed records the verifier also checks that each named suite exists as a nonempty regular file in the release commit's Git tree. A missing or truncated tree blocks acceptance. Reviewers must still inspect the actual assertions and CI steps, rerun the commands, and check for skipped tests. A filename alone proves no behavior.
 - Every gate requires at least two distinct trusted signatures. An external review digest must match the actual report file. The proof registry, ceremony transcript, report and both or all named cryptographic reviewers must agree with the release manifest.
 - Each reviewer listed in a gate's `externalReview.reviewerKeyIds` must be a distinct trusted independent reviewer and sign that gate record. The launch policy's `minIndependentReviewers` sets the separate quorum for the final launch record.
@@ -136,7 +137,7 @@ The `checkpoints` array records increasing settlement boundaries over at least 7
 
 ### 4.5 Check independent rebuilds
 
-For `reproducibleArtifacts`, require the exact successful `jgc-node-release.yml` attempt for the signed commit. Collect four files.
+For `reproducibleArtifacts`, require a successful `jgc-node-release.yml` attempt for the signed commit. The verifier checks the two Linux builds, byte comparison and extracted runner rehearsal. The rehearsal step name must include the SHA-256 of three lowercase digests in order, one per line with a final LF. They cover the ZIP, the manifest inside it and the CycloneDX inventory. The signed files must reproduce this digest. Collect four files.
 
 1. The `release-archive` must have the same SHA-256 as the artifact presented for launch.
 2. The `release-manifest` must be the V2 inventory for that commit, mainnet chain, genesis and strict proof mode. Recompute the sorted file tree hash. Keep peer addresses out of the package.
