@@ -1,20 +1,20 @@
 {
-  "revision": "89f08842f90092d7b316a61cd614fc7d63467ca5",
-  "date": "2026-12-13",
-  "run": "49122447051",
+  "revision": "5923dd84e44295e4963efc10d529537294382a9b",
+  "date": "2026-12-14",
+  "run": "49243169055",
   "attempt": 1,
   "workflow": ".github/workflows/jgc-node-release.yml",
   "builds": [
     {
       "platform": "Ubuntu 22.04",
-      "job": "151106599752"
+      "job": "151494425697"
     },
     {
       "platform": "Ubuntu 24.04",
-      "job": "151106600048"
+      "job": "151494425185"
     }
   ],
-  "verificationJob": "151107072539",
+  "verificationJob": "151494820755",
   "localComparison": {
     "platform": "Windows",
     "node": "24.13.0",
@@ -22,11 +22,11 @@
     "python": "3.11.15"
   },
   "sha256": {
-    "tree": "43b8e3e45d398451196f8a28db5c545cef164fcbd36fbc84ee128f763e99f2b7",
-    "zip": "eb35572524f63feed84105056d4ad8d4194d6d7b87967efda414b543d3c62d33",
-    "sbom": "b4b9a5007a5a854b614144f2f7dd54a2ca61c998e6a974550cbbf6efb479449b"
+    "tree": "765ed33d3f1a7aa8ae2393c8b9bb29356edfd3094a9e8e68e2275708a8f4236c",
+    "zip": "e18699e512ff5ff6c43e31c310a774114b09da87c2235decedac079fc168b9f5",
+    "sbom": "e7aa9f89ff6521afec405764550cdbbb34995bbc9b73d02856192750078c6889"
   },
-  "files": 834,
+  "files": 839,
   "components": 416,
   "scope": "Portable JGTC testnet runner only. Both GitHub jobs belong to the same project. The Windows comparison was local and unsigned. No volunteer wallet ZIP acceptance, independent signatures or release approval."
 }

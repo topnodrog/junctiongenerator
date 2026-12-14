@@ -65,7 +65,7 @@ jobs:
       - run: node --test scripts/guide-work.test.mjs
       - name: Reproduce the archived public result against its original inputs
         run: |
-          git fetch --no-tags --depth=1 https://github.com/topnodrog/junctiongenerator.git b18c9025623f203f9e2de36995e3fdb7aef7cee5
+          git fetch --no-tags --depth=1 https://github.com/topnodrog/junctiongenerator.git 5923dd84e44295e4963efc10d529537294382a9b
           node scripts/guide-archive.mjs
       - &scores
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

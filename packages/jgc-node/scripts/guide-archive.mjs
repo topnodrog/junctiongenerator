@@ -8,8 +8,8 @@ const read = name => JSON.parse(readFileSync(new URL("../../../docs/evidence/gui
 const report = read("guide-results");
 const scores = ["Linux", "Windows"].map(read);
 // Pin exactly the report named in the restart job and the two inspected public receipts.
-assert.equal(digest(report), "7e0e4e190c17b2058e90a76a6e474c01e1e3bdc5505290f8b5661ebe73056143");
-assert.equal(digest(scores), "427c9ff048ee0e17b1a89aa42ba7fd1d18fbbb85f346c9959aa5c9373aea499a");
+assert.equal(digest(report), "12b13db23a18de69d7dcff1f0e3f668b24a13c80fc68b62439865fafc5320f56");
+assert.equal(digest(scores), "cd1b302949c7d6e5734de72571c079d56d6c539e09cdfc8a185f282da3b3c90d");
 assert.deepEqual(await combine(report, scores, undefined, report.isolatedTestnet.timestamp), report);
 console.log("Replayed", report.scores, "scores and two signed receipts. Isolated block", report.isolatedTestnet.hash);
 
