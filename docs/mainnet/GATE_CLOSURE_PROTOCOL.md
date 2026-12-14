@@ -64,7 +64,8 @@ The [launch plan](LAUNCH_PLAN.md) requires at least three distinct Ed25519 keys 
 ### 4.1 Get the exact contract
 
 ```text
-npm run gates:status | jq '.gates[] | select(.gate=="proofSystem")'
+npm run build
+node scripts/gate-status.mjs | jq '.gates[] | select(.gate=="proofSystem")'
 ```
 
 For `proofSystem` the required artifact kinds are `proof-registry`, `ceremony-transcript`, `verifier-binary`, `external-crypto-review` and the verification commands are `npm test -- --runTestsByPath src/tests/proof-registry.test.ts` and `npm run proof:registry -- --check`.
@@ -106,7 +107,8 @@ Rules enforced by `evaluateGateLedger()`:
 - `verificationCommands` must equal the requirement's list exactly.
 - Stage an immutable archive beside the ledger or supply `--evidence-root <directory>`. Use relative paths with forward slashes. Empty files, links, traversal, repeated kinds, reused bytes within a gate and SHA-256 mismatches fail. Hash the exact stored bytes, including line endings. Each structured JSON artifact has a 2 MiB limit.
 - Supply a nonzero 40-character release commit shared by the ledger, signed records and launch record. A malformed ledger cannot show any accepted gate.
-- The verifier checks the exact public GitHub Actions attempt at that commit. An outage, expired history, wrong source or failed run blocks verification. Only public run IDs and attempt numbers go to the GitHub API. The check proves the run succeeded. Reviewers must inspect the steps, rerun the commands and establish what the artifacts actually demonstrate.
+- Use an exact successful public GitHub Actions attempt of `jgc-node-ci.yml` or `jgc-node-release.yml` at that commit. Rebuilds require the release workflow. The verifier checks the public run ID, attempt and commit. Failed runs, unrelated workflows, wrong sources and unavailable evidence block verification.
+- `missingTests` names any required suites missing or empty in the checkout. For signed records the verifier also checks that each named suite exists as a nonempty regular file in the release commit's Git tree. A missing or truncated tree blocks acceptance. Reviewers must still inspect the actual assertions and CI steps, rerun the commands, and check for skipped tests. A filename alone proves no behavior.
 - Every gate requires at least two distinct trusted signatures. An external review digest must match the actual report file. The proof registry, ceremony transcript, report and both or all named cryptographic reviewers must agree with the release manifest.
 - Each reviewer listed in a gate's `externalReview.reviewerKeyIds` must be a distinct trusted independent reviewer and sign that gate record. The launch policy's `minIndependentReviewers` sets the separate quorum for the final launch record.
 - The whole payload is signed over canonical sorted JSON; a single changed byte invalidates it.

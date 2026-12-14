@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /** Print the machine-readable mainnet gate and evidence status. Never mutates state. */
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { fileURLToPath } from "node:url";
@@ -63,12 +63,19 @@ const report = {
     deliverable: ledgerEval.gates[gate].requirement.deliverable,
     requiredArtifacts: ledgerEval.gates[gate].requirement.requiredArtifacts,
     verificationCommands: ledgerEval.gates[gate].requirement.verificationCommands,
+    missingTests: control.requiredTests(gate).filter(path => {
+      const file = lstatSync(resolve(packageRoot, path), { throwIfNoEntry: false });
+      return !file?.isFile() || !file.size;
+    }),
     requiresIndependentReview: ledgerEval.gates[gate].requirement.requiresIndependentReview,
   })),
   launchIsValueBearing: true,
   note: "This is an evidence report. It cannot mark a gate true or activate mainnet.",
 };
 
+if (report.gates.some(g => g.evidenceSatisfied && g.missingTests.length)) {
+  throw new Error("The checkout lacks required tests for an accepted gate.");
+}
 console.log(JSON.stringify(report, null, 2));
 if (process.argv.includes("--check-snapshot")) {
   const published = readJson(resolve(packageRoot, "../../docs/mainnet/gate-status.json"));

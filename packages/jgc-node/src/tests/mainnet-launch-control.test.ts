@@ -9,6 +9,7 @@ import {
   evaluateLaunchRequest,
   GATE_EVIDENCE_REQUIREMENTS,
   keyFingerprint,
+  requiredTests,
   sha256Canonical,
   signPayload,
   type GateEvidencePayload,
@@ -88,8 +89,14 @@ const context = { evidenceRoot, proofRegistry: proofRegistry() };
 const repo = { full_name: "topnodrog/junctiongenerator" };
 const run = { path: ".github/workflows/jgc-node-release.yml", id: 42, run_attempt: 1, head_sha: COMMIT, conclusion: "success", status: "completed",
   repository: repo, head_repository: repo };
+const treeUrl = "https://api.github.com/repos/topnodrog/junctiongenerator/git/trees/" + COMMIT + "?recursive=1";
+const tree = MAINNET_GATE_KEYS.flatMap(requiredTests).map(path => ({
+  path: "packages/jgc-node/" + path, type: "blob", mode: "100644", size: 400,
+}));
 const fetchRun = jest.spyOn(globalThis, "fetch");
-beforeEach(() => { fetchRun.mockReset().mockImplementation(async () => Response.json(run)); });
+beforeEach(() => {
+  fetchRun.mockReset().mockImplementation(async url => Response.json(url === treeUrl ? { truncated: false, tree } : run));
+});
 afterAll(() => fetchRun.mockRestore());
 
 // Disposable test inputs only. Never emitted by the rehearsal or production tools.
@@ -372,8 +379,9 @@ describe("gate closure and signed launch control", () => {
     expect(fetchRun).not.toHaveBeenCalled();
     const checkCI = async () => (await evaluateGateLedger(data, trust, COMMIT, context)).gates.governance.evidenceSatisfied;
     expect(await checkCI()).toBe(true);
-    expect(fetchRun).toHaveBeenCalledTimes(1);
+    expect(fetchRun).toHaveBeenCalledTimes(2);
     expect(fetchRun.mock.calls[0][0]).toBe("https://api.github.com/repos/topnodrog/junctiongenerator/actions/runs/42/attempts/1");
+    expect(fetchRun.mock.calls[1][0]).toBe(treeUrl);
     for (const fields of [{ id: 41 }, { run_attempt: 2 }, { head_sha: "c".repeat(40) },
       { conclusion: "failure" }, { head_repository: { full_name: "other/project" } }]) {
       fetchRun.mockResolvedValueOnce(Response.json({ ...run, ...fields }));
@@ -381,6 +389,28 @@ describe("gate closure and signed launch control", () => {
     }
     fetchRun.mockRejectedValueOnce(new Error("offline"));
     expect(await checkCI()).toBe(false);
+  });
+
+  it("requires the named test files at the signed commit even for a successful workflow", async () => {
+    const data = ledger([evidenceRecord("governance"), evidenceRecord("paymentPrivacy")]);
+    const check = async () => (await evaluateGateLedger(data, evaluateLaunchPolicy(policy), COMMIT, context)).gates;
+    const name = "packages/jgc-node/src/tests/governance.test.ts";
+    const good = { path: name, type: "blob", mode: "100644", size: 400 };
+    for (const result of [{ truncated: true, tree }, {}, { truncated: false, tree: [] },
+      { truncated: false, tree: [{ ...good, size: 0 }] }, { truncated: false, tree: [{ ...good, mode: "120000" }] },
+      { truncated: false, tree: [{ ...good, path: name + ".bak" }] }]) {
+      fetchRun.mockResolvedValueOnce(Response.json(run)).mockResolvedValueOnce(Response.json(result));
+      expect((await check()).governance.evidenceSatisfied).toBe(false);
+    }
+    fetchRun.mockResolvedValueOnce(Response.json(run)).mockRejectedValueOnce(Error("offline"));
+    expect((await check()).governance.evidenceSatisfied).toBe(false);
+    fetchRun.mockResolvedValueOnce(Response.json({ ...run, path: ".github/workflows/website-ci.yml" }));
+    expect((await check()).governance.evidenceSatisfied).toBe(false);
+    fetchRun.mockResolvedValueOnce(Response.json({ ...run, path: ".github/workflows/jgc-node-ci.yml" }))
+      .mockResolvedValueOnce(Response.json({ truncated: false, tree: tree.filter(f => !f.path.endsWith("shielded-payments.test.ts")) }));
+    const result = await check();
+    expect(result.paymentPrivacy.evidenceSatisfied).toBe(false);
+    expect(result.governance.evidenceSatisfied).toBe(true);
   });
 
   it("binds two independent rebuilds to mainnet, the exact bytes, inventory and release workflow", async () => {
