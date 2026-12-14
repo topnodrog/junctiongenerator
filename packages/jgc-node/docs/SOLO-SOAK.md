@@ -41,6 +41,36 @@ The five-node, 100,000-block attempt at `56be77b263dab9a5ffa0c043691bfadd8887019
 
 The reference window is 1,209,600 seconds. Fast production repeatedly increased difficulty. The local log SHA-256 is `03232c445427eff2ad88379256ae5afdf34bb11f53c1d47c3b7a95568c8b2b3a`. It contains local paths and simulated identities and stays private. This digest is a comparison point for the operator. The failure can be tested with the wall-clock command above. Exact header hashes and measured intervals vary.
 
+## Completed 100,000-block fixture
+
+The [original summary](../../../docs/evidence/solo-soak.json) is from
+[14fe84c](https://github.com/topnodrog/junctiongenerator/commit/14fe84ceb2b7952ae30851ef4b61ac0b686fbaf1).
+Five node instances shared **one process on one Windows host** from 13 December 2026 at 08:44:39
+to 14 December at 01:08:13 UTC. The monotonic timer measured 59,013.816 seconds.
+The header clock was synthetic. The WASM loader fell back to its simulation-only
+JavaScript stub at startup. The contributions used signed research receipts.
+This exercise did not verify production proofs.
+
+After all five agreed at height 50,000, the isolated node retained that hash
+and had zero peers. Four nodes reached 100,000. The fifth then accepted
+50,001 through 100,000 in order. All five ended at
+`51af9d368a660bf31b3ca7e8f9c1a17440b379b100932d7c9002303d749f8b96`.
+The private log has 500,000 block acceptance lines, five per height, with
+matching 16-character hash prefixes. The summary records full checkpoint
+hashes. This demonstrates local partition recovery only. The wall-clock
+failure above remains open.
+
+| SHA-256 | Digest |
+| --- | --- |
+| Public JSON, original LF bytes | `5adbad172446e5266b1cc4676480ab948056a3423444f71bb3ee2e927a715bf3` |
+| Private log, retained locally | `b5f3ba7b135c014ff12318bb3ad33c2eddac4494121927d4844022897e93760a` |
+
+For a repeat at that revision, run `npm ci`, `npm run build` and
+`node --max-old-space-size=2560 dist/scripts/solo-soak.js --blocks 100000 --nodes 5 --fixture-time --output .tmp/solo-soak/repeat.json`.
+Check the partition, isolation, reconnect and final tips in the new report.
+Run times and file digests will differ. The digests let reviewers check
+file integrity. Host independence and production proofs remain unverified.
+
 ## Measured default run
 
 On December 6, 2026, five local nodes produced 1,000 simnet blocks in 593.519 seconds. The isolated tail stayed at block 500 with zero peers and retained the split hash `8c5489d551908a0e524992f00abf11d201dda0d844871bb3d586d3703189a510`. After reconnection, all five reported block 1,000 with hash `817729c76822bac7581cf15a6d39ba8070ad3661750eeb3fe3632eef5094eff9`. The operator's saved `.tmp/solo-soak/merged-1000.json` has SHA-256 `c218e2d7d25ed3789a282f305e98dc5bd1246cfe77a7f3eab1129f940ac32983`.
