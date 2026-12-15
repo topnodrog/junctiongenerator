@@ -7,7 +7,7 @@ const project = (path: string) => fetch("https://api.github.com/repos/" + repo +
   { redirect: "error", signal: AbortSignal.timeout(15000) });
 
 // A green workflow may have run before a required suite even existed.
-export async function releaseFiles(commit: string): Promise<Set<string>> {
+export async function releaseSuites(commit: string): Promise<Set<string>> {
   const paths = new Set<string>();
   try {
     const response = await project("/git/trees/" + commit + "?recursive=1");
@@ -17,7 +17,10 @@ export async function releaseFiles(commit: string): Promise<Set<string>> {
     for (const entry of result.tree) {
       const file = entry as { type: string; mode: string; size: number; path: string };
       if (file?.type === "blob" && (file.mode === "100644" || file.mode === "100755")
-          && Number.isSafeInteger(file.size) && file.size > 0) paths.add(file.path);
+          && Number.isSafeInteger(file.size) && file.size > 0 && typeof file.path === "string"
+          && file.path.startsWith("packages/jgc-node/src/tests/") && file.path.endsWith(".test.ts")) {
+        paths.add(file.path.slice("packages/jgc-node/".length));
+      }
     }
   } catch { paths.clear(); }
   return paths;
@@ -25,7 +28,12 @@ export async function releaseFiles(commit: string): Promise<Set<string>> {
 
 type Step = { name: string; status: string; conclusion: string };
 type Job = Step & { run_id: number; run_attempt: number; head_sha: string; labels: string[]; steps: Step[] };
-export type VerifiedAttempt = { kind: "node" } | { kind: "release"; digest: string };
+export type VerifiedAttempt = { kind: "node" | "release"; digest: string };
+
+// Portable paths only. The full Jest report (including local paths) stays on the runner.
+export function suiteDigest(paths: Iterable<string>): string {
+  return createHash("sha256").update(JSON.stringify([...paths].sort())).digest("hex");
+}
 
 // Hash the same three newline-terminated digest lines as the release comparison.
 export function rebuildDigest(artifacts: readonly GateArtifact[]): string {
@@ -62,10 +70,16 @@ export async function successfulAttempt(url: string, commit: string): Promise<Ve
         && steps.every(step => j.steps.some(s => s.name === step && success(s))));
     }
     if (node) {
+      const prefix = "Consensus and genesis vectors / ";
+      const names = new Set(jobs.filter(j => /^Node [0-9]+ \/ /.test(j.name))
+        .flatMap(j => j.steps.map(s => s.name).filter(name => name.startsWith(prefix))));
+      const [vectors] = names;
+      const digest = vectors?.slice(prefix.length);
+      if (names.size !== 1 || !digest || !/^[a-f0-9]{64}$/.test(digest)) return null;
       const tested = ["ubuntu-latest", "windows-latest", "macos-latest"].every(os =>
-        completed(new RegExp("^Node [0-9]+ / " + os + "$"), os, "Run npm test -- --ci", "Consensus and genesis vectors"));
+        completed(new RegExp("^Node [0-9]+ / " + os + "$"), os, "Run all node suites", "Check suite coverage", vectors));
       return tested && completed("Rust/WASM verifier", "ubuntu-latest", "Strict proof admission and complete block validation")
-        ? { kind: "node" } : null;
+        ? { kind: "node", digest } : null;
     }
     for (const os of ["ubuntu-22.04", "ubuntu-24.04"]) {
       if (!completed("Clean runner build / " + os, os, "Generate the ZIP and dependency inventory")) return null;

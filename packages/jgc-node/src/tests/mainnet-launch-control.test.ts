@@ -18,6 +18,7 @@ import {
   type SignedEnvelope,
   type TrustedKey,
 } from "../config/mainnet-launch-control.js";
+import { suiteDigest } from "../config/gate-ci.js";
 import { MAINNET_GATE_KEYS, MAINNET_READINESS, type MainnetGateKey } from "../config/mainnet-readiness.js";
 import { MAINNET_NETWORK, networkGenesisHash } from "../config/networks.js";
 import { evaluateProofRegistryManifest } from "../crypto/proof-registry.js";
@@ -94,11 +95,14 @@ const job = (run_id: number, name: string, os: string, ...steps: string[]) => ({
   run_id, name, labels: [os], run_attempt: 1, head_sha: COMMIT, status: "completed", conclusion: "success",
   steps: steps.map(name => ({ name, status: "completed", conclusion: "success" })),
 });
-const nodeJobs = [
+const suiteList = [...new Set(MAINNET_GATE_KEYS.flatMap(requiredTests))];
+const nodeJobsFor = (paths: string[]) => [
   ...["ubuntu-latest", "windows-latest", "macos-latest"].map(os =>
-    job(42, "Node 20 / " + os, os, "Run npm test -- --ci", "Consensus and genesis vectors")),
+    job(42, "Node 20 / " + os, os, "Run all node suites", "Check suite coverage",
+      "Consensus and genesis vectors / " + suiteDigest(paths))),
   job(42, "Rust/WASM verifier", "ubuntu-latest", "Strict proof admission and complete block validation"),
 ];
+const nodeJobs = nodeJobsFor(suiteList);
 function releaseJobs(digest?: string) {
   const fixture = rebuildFixture();
   digest ??= hash(SHA + "\n" + hash(fixture["release-manifest"]) + "\n" + hash(fixture.sbom) + "\n");
@@ -110,7 +114,7 @@ function releaseJobs(digest?: string) {
 }
 const jobList = (jobs: unknown[]) => Response.json({ total_count: jobs.length, jobs });
 const treeUrl = "https://api.github.com/repos/topnodrog/junctiongenerator/git/trees/" + COMMIT + "?recursive=1";
-const tree = MAINNET_GATE_KEYS.flatMap(requiredTests).map(path => ({
+const tree = suiteList.map(path => ({
   path: "packages/jgc-node/" + path, type: "blob", mode: "100644", size: 400,
 }));
 const fetchRun = jest.spyOn(globalThis, "fetch");
@@ -424,7 +428,9 @@ describe("gate closure and signed launch control", () => {
     const [linux, ...rest] = nodeJobs;
     for (const change of [{ run_id: 8 }, { run_attempt: 2 }, { head_sha: "d".repeat(40) }, { status: "queued" },
       { conclusion: "skipped" }, { labels: ["windows-latest"] }, { steps: [] },
-      { steps: linux.steps.map(step => ({ ...step, conclusion: "skipped" })) }]) {
+      { steps: linux.steps.map(step => ({ ...step, conclusion: "skipped" })) },
+      { steps: linux.steps.filter(step => step.name !== "Check suite coverage") },
+      { steps: nodeJobsFor(suiteList.slice(1))[0].steps }]) {
       fetchRun.mockResolvedValueOnce(Response.json(run)).mockResolvedValueOnce(jobList([{ ...linux, ...change }, ...rest]));
       expect(await check()).toBe(false);
     }
@@ -451,11 +457,22 @@ describe("gate closure and signed launch control", () => {
     expect((await check()).governance.evidenceSatisfied).toBe(false);
     fetchRun.mockResolvedValueOnce(Response.json({ ...run, path: ".github/workflows/website-ci.yml" }));
     expect((await check()).governance.evidenceSatisfied).toBe(false);
-    fetchRun.mockResolvedValueOnce(Response.json(run)).mockResolvedValueOnce(jobList(nodeJobs))
+    const partial = suiteList.filter(path => !path.endsWith("shielded-payments.test.ts"));
+    fetchRun.mockResolvedValueOnce(Response.json(run)).mockResolvedValueOnce(jobList(nodeJobsFor(partial)))
       .mockResolvedValueOnce(Response.json({ truncated: false, tree: tree.filter(f => !f.path.endsWith("shielded-payments.test.ts")) }));
     const result = await check();
     expect(result.paymentPrivacy.evidenceSatisfied).toBe(false);
     expect(result.governance.evidenceSatisfied).toBe(true);
+  });
+
+  it("rejects a partial suite list even when all three systems agree, and a release build without test results", async () => {
+    const { payload } = evidenceRecord("peerAuthentication");
+    const check = async (p: GateEvidencePayload) =>
+      (await evaluateGateLedger(ledger([signedRecord(p)]), evaluateLaunchPolicy(policy), COMMIT, context)).gates.peerAuthentication;
+    fetchRun.mockResolvedValueOnce(Response.json(run)).mockResolvedValueOnce(jobList(nodeJobsFor(suiteList.slice(1))));
+    expect((await check(payload)).reasons).toContain("executed suites differ from the release commit");
+    expect((await check({ ...payload, ciRun: ciRun.replace("/42/", "/43/") })).evidenceSatisfied).toBe(false);
+    expect((await check(payload)).evidenceSatisfied).toBe(true);
   });
 
   it("binds two independent rebuilds to mainnet, the exact bytes, inventory and release workflow", async () => {

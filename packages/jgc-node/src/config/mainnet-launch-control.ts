@@ -1,6 +1,6 @@
 import { createHash, createPrivateKey, createPublicKey, sign, verify } from "node:crypto";
 import { verifyGateFiles, type GateEvidenceContext } from "./gate-artifacts.js";
-import { CI_ATTEMPT, rebuildDigest, releaseFiles, successfulAttempt, type VerifiedAttempt } from "./gate-ci.js";
+import { CI_ATTEMPT, rebuildDigest, releaseSuites, successfulAttempt, suiteDigest, type VerifiedAttempt } from "./gate-ci.js";
 import {
   MAINNET_GATE_KEYS,
   MAINNET_READINESS,
@@ -456,7 +456,7 @@ export async function evaluateGateLedger(
   context: GateEvidenceContext = {},
 ): Promise<GateLedgerEvaluation> {
   const runs = new Map<string, VerifiedAttempt | null>();
-  let files: Set<string> | undefined;
+  let suites: Set<string> | undefined;
   const reasons: string[] = [];
   const states = {} as Record<MainnetGateKey, GateEvidenceState>;
   const records = new Map<MainnetGateKey, SignedEnvelope<GateEvidencePayload>>();
@@ -555,12 +555,13 @@ export async function evaluateGateLedger(
         else if (gate === "reproducibleArtifacts"
             && (workflow.kind !== "release" || workflow.digest !== rebuildDigest(p.artifacts))) {
           gateReasons.push("the release job must verify the signed archive, manifest and SBOM bytes");
-        } else if ((gate === "deterministicConsensus" || gate === "proofSystem") && workflow.kind !== "node") {
+        } else if (tests.length && workflow.kind !== "node") {
           gateReasons.push("the cross-platform node suite and strict proof verification must pass");
         } else if (tests.length) {
-          files ??= await releaseFiles(p.releaseCommit);
+          suites ??= await releaseSuites(p.releaseCommit);
+          if (suiteDigest(suites) !== workflow.digest) gateReasons.push("executed suites differ from the release commit");
           for (const path of tests) {
-            if (!files.has("packages/jgc-node/" + path)) gateReasons.push("test unverified at release commit: " + path);
+            if (!suites.has(path)) gateReasons.push("test unverified at release commit: " + path);
           }
         }
       }
