@@ -1,42 +1,28 @@
-import type { Metadata } from "next";
 import Link from "next/link";
-import Commands from "@/components/Commands";
-import { source } from "@/lib/project";
+import { repository, source } from "@/lib/project";
 
-export const metadata: Metadata = {
-  title: "Node downloads | Junction Generator",
-  description: "Check Windows release status and run a zero-value JGTC observer from source without a wallet.",
+export const metadata = {
+  title: "Downloads | Junction Generator",
+  description: "Use the local search tool or read the release history for earlier network prototypes.",
   alternates: { canonical: "/downloads" },
-  openGraph: { title: "Node downloads", url: "/downloads" },
 };
 
-export default function DownloadsPage() {
+export default function Downloads() {
   return (
-    <main className="wrap inner">
+    <main className="wrap reading">
       <header className="intro">
-        <p className="eyebrow">Node downloads</p>
-        <h1>Windows download<br /><span>on hold.</span></h1>
-        <p className="lead">The November package predates the current release checks. We’re withholding the download link until the patched ZIP has a published checksum, independent test results and a stable connection address.</p>
-        <div className="actions"><a className="button" href="#observer">Run from source ↓</a><Link href="/testnet">See test evidence →</Link></div>
+        <p className="eyebrow">Downloads</p>
+        <h1>Run search locally.</h1>
+        <p className="lead">Use the browser tool directly or clone the repository to search from your terminal. Neither option needs an account or a wallet.</p>
+        <div className="actions"><Link className="button" href="/">Try search →</Link><Link href="/#how">Offline instructions →</Link></div>
       </header>
-      <section className="band" id="observer">
-        <div><p className="eyebrow">For developers</p><h2>Try a local observer</h2>
-          <p>Use Git and Node.js 22 or 24 in a fresh folder with no <code>JGC_</code> environment settings. No wallet or recovery words are needed.</p>
-        </div>
-        <div className="stack">
-          <Commands text="npm run testnet:public -- --seed-only" />
-          <p>Use Ctrl+C to stop. A fresh standalone observer stays at genesis until it connects to a peer. For coordinated testing use a trusted operator’s secure WebSocket address.</p>
-          <a href={`${source}/packages/jgc-node/docs/RUN-A-NODE.md`}>Read the node guide ↗</a>
-        </div>
-      </section>
-      <section className="band">
-        <div><p className="eyebrow">Release checks</p><h2>Before distribution</h2></div>
-        <div className="stack">
-          <p>Testers must verify the exact Windows archive and bundled dependencies, sync from genesis, restart offline at the same height and hash, then reconnect.</p>
-          <p>JGTC is a zero-value test coin. There is no approved JGC mainnet download. Keep recovery words and passwords offline.</p>
-          <Link href="/review#readiness">Read the launch requirements →</Link>
-        </div>
-      </section>
+      <article className="prose" id="observer">
+        <h2>Earlier Windows testnet software</h2>
+        <p>The November volunteer package is an archived prerelease for the zero-value JGTC experiment. It predates subsequent sync fixes. We have no verified current Windows package to recommend.</p>
+        <p>Keep recovery words, passwords and keys offline. The original pilot servers have retired. JGC mainnet has not launched.</p>
+        <div className="links"><a href={repository + "/releases/tag/jgtc-volunteer-2026-11-22"}>Archived release notes ↗</a>
+          <a href={source + "/packages/jgc-node/docs/RUN-A-NODE.md"}>Node documentation ↗</a><Link href="/testnet">Research status →</Link></div>
+      </article>
     </main>
   );
 }

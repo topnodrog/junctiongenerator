@@ -20,7 +20,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
     description: post.excerpt,
     alternates: { canonical: `/blog/${post.slug}` },
     openGraph: {
-      title: post.title,
+      title: `${post.title} | Junction Generator`,
       description: post.excerpt,
       url: `/blog/${post.slug}`,
       type: "article",
@@ -60,11 +60,11 @@ export default async function BlogPostPage({ params }: { params: Promise<{ slug:
           <p className="eyebrow"><time dateTime={post.dateISO}>{post.date}</time> · {post.readTime}</p>
           <h1>{post.title}</h1>
           <p className="lead">{post.excerpt}</p>
-          <p className="archive">This archived article reflects the project at publication. <Link href="/review">Check current launch status →</Link></p>
+          <p className="archive">This archived article reflects the project at publication. <Link href="/testnet">Read the current research status →</Link></p>
         </header>
         <BlogPostBody content={post.content} />
       </article>
-      <div className="actions"><Link href="/blog">← All field notes</Link><a href="/feed.xml">Follow via RSS →</a><Link href="/community#partners">Resources →</Link></div>
+      <div className="actions"><Link href="/blog">← All field notes</Link><a href="/feed.xml">Follow via RSS →</a><Link href="/community">Contribute →</Link></div>
     </main>
   );
 }

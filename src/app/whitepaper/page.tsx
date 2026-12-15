@@ -19,7 +19,7 @@ export default function WhitepaperPage() {
       <article className="prose">
         <h2>1. Choose a useful task</h2>
         <p>Mining secures a ledger. The calculation used to find a valid block rarely answers a customer’s question. Our aim is to connect suitable spare computing power with people who need a result.</p>
-        <p>Start with jobs that have a precise answer. In our <Link href="/testnet">recorded search</Link>, two hosted machines scored public project documents for six questions. Readers can use the resulting guides. A verifier can recompute every score using integer arithmetic.</p>
+        <p>Start with jobs that have a precise answer. In our <Link href="/review">recorded search</Link>, two hosted machines scored public project documents for six questions. Readers can use the resulting guides. A verifier can recompute every score using integer arithmetic.</p>
         <h2>2. Verify the result</h2>
         <p>The proposed service would assign bounded jobs, commit to their inputs and record signed outputs. A signature identifies the key that signed a result. Checking correctness requires replay or a reviewed proof system. A test receipt alone cannot prove useful work.</p>
         <p>The node supports deterministic checks for a limited class of calculations. Production work needs independent review of sampling, verifier selection, economic incentives, dispute handling and recovery after faults. Public scores reveal nothing about the system’s ability to protect private customer data.</p>
@@ -33,7 +33,7 @@ export default function WhitepaperPage() {
         <p>The Open-Source Contributor Reward Protocol (OSCRP) is a proposal. Funding, eligibility, scoring and treasury participation remain undecided. Merging code grants no automatic payout or equity claim.</p>
         <h2>4. What remains</h2>
         <p>The original public seeds have retired. We need stable operator-run connections, independent testing, a sustained multi-host trial and review of all twelve launch gates. Mainnet remains blocked.</p>
-        <div className="links"><Link href="/review">Read the requirements →</Link>
+        <div className="links"><Link href="/review#readiness">Read the requirements →</Link>
           <a href={`${source}/docs/mainnet/ASSIGNED_WORK.md`}>Job assignment design ↗</a></div>
       </article>
     </main>

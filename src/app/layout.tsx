@@ -5,53 +5,52 @@ import { connection } from "next/server";
 import { repository } from "@/lib/project";
 import "./globals.css";
 
-const outfit = localFont({ src: "./fonts/Outfit-Variable.ttf", variable: "--font-outfit", weight: "100 900", display: "swap" });
-const mono = localFont({ src: "./fonts/JetBrainsMono-Variable.ttf", variable: "--font-jetbrains-mono", weight: "100 800", display: "swap" });
-const title = "Junction Generator | Useful compute on testnet";
-const description = "Use six guides ranked by two hosted machines. Replay the signed results and inspect the evidence still needed for launch.";
+const outfit = localFont({ src: "./fonts/Outfit-Variable.ttf", variable: "--outfit", weight: "100 900" });
+const mono = localFont({ src: "./fonts/JetBrainsMono-Variable.ttf", variable: "--mono", weight: "100 800" });
+const title = "Junction Generator | Decentralized AI computing infrastructure";
+const description = "Junction Generator is developing decentralized AI computing infrastructure. See a verified workload across two machines and explore our open-source tools.";
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://junctiongenerator.net"),
   title, description,
   alternates: { canonical: "/", types: { "application/rss+xml": "/feed.xml" } },
-  openGraph: { siteName: "Junction Generator", type: "website", url: "/", title, description },
-  twitter: { card: "summary_large_image", title, description },
+  openGraph: { siteName: "Junction Generator", type: "website" },
+  twitter: { card: "summary_large_image" },
 };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  // Next applies the per-request script nonce during dynamic rendering.
+  // A fresh script nonce per request requires dynamic rendering.
   await connection();
   return (
-    <html lang="en" className={`${outfit.variable} ${mono.variable}`}>
-      <head><meta name="bitmedia-site-verification" content="de4d905aa1e9998048618692a23f7f2b" /></head>
+    <html lang="en" className={outfit.variable + " " + mono.variable}>
       <body>
         <a className="skip" href="#content">Skip to content</a>
         <header className="wrap mast">
           <Link className="brand" href="/">
-            <svg viewBox="0 0 36 36" width="36" height="36" aria-hidden="true">
-              <rect width="36" height="36" rx="10" fill="var(--mint)" />
-              <path d="M9 9h3c8 0 6 9 12 9h3M9 27h3c8 0 6-9 12-9" stroke="var(--bg)" strokeWidth="3" fill="none" />
-              <g fill="var(--bg)"><circle cx="9" cy="9" r="3" /><circle cx="9" cy="27" r="3" /><circle cx="27" cy="18" r="3" /></g>
-            </svg>
+            <svg width="36" height="36" aria-hidden="true" viewBox="0 0 40 40">
+  <rect width="40" height="40" rx="11" fill="#254edb"/>
+  <path d="M7 11h3c8 0 7 18 16 18h7M7 29h3c8 0 7-18 16-18h7" fill="none" stroke="#fff" strokeWidth="4.6"/>
+  <circle cx="20" cy="20" r="4.2" fill="#c6f899"/>
+</svg>
             Junction Generator
           </Link>
           <nav aria-label="Main">
-            <Link href="/testnet">Testnet</Link><Link href="/review">Review</Link>
-            <Link href="/downloads">Downloads</Link><Link href="/community">Community</Link>
+            <Link href="/#how">How it works</Link>
+            <Link href="/review">Research</Link>
+            <Link href="/community">Contribute</Link>
           </nav>
-          <a className="source" href={repository}>GitHub ↗</a>
+          <a className="github" href={repository}>GitHub <span aria-hidden="true">↗</span></a>
         </header>
-        <div id="content" tabIndex={-1}>
-          {children}
-        </div>
+        <div id="content" tabIndex={-1}>{children}</div>
         <footer className="wrap foot">
-          <span>Junction Generator</span>
-          <nav aria-label="More">
-            <Link href="/blog">Field notes</Link><Link href="/whitepaper">Concept paper</Link>
-            <a href="/feed.xml">RSS</a>
-            <Link href="/community#support">Support</Link>
-            <Link href="/community#hire">Hire James</Link>
-            <a href={`${repository}/security/policy`}>Security ↗</a>
+          <div><strong>Junction Generator</strong><p>Decentralized AI computing infrastructure.</p></div>
+          <nav aria-label="Project">
+            <Link href="/blog">Field notes</Link>
+            <Link href="/testnet">Testnet</Link>
+            <Link href="/whitepaper">Concept paper</Link>
+            <Link href="/downloads">Downloads</Link>
+            <Link href="/community#hire">Work with James</Link>
+            <a href={repository + "/security/policy"}>Security ↗</a>
           </nav>
         </footer>
       </body>

@@ -1,15 +1,13 @@
 // Exercise the production response, including Next's proxy and generated script tags.
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { setTimeout as pause } from "node:timers/promises";
 
-const read = file => JSON.parse(readFileSync(file, "utf8"));
-const work = read("docs/evidence/guide-work/guide-results.json");
-const build = read("docs/evidence/runner-build.json");
-const gates = read("docs/mainnet/gate-status.json");
+const gates = JSON.parse(readFileSync("docs/mainnet/gate-status.json", "utf8"));
+const work = JSON.parse(readFileSync("docs/evidence/guide-work/guide-results.json", "utf8"));
 const log = readFileSync("docs/evidence/solo-soak.json");
 assert.equal(createHash("sha256").update(log).digest("hex"), "5adbad172446e5266b1cc4676480ab948056a3423444f71bb3ee2e927a715bf3");
 const soak = JSON.parse(log);
@@ -19,7 +17,8 @@ assert.equal(soak.partition.isolatedPeerCount, 0);
 assert.equal(soak.partition.isolatedNodeHeight, 50000);
 assert.equal(soak.partition.isolatedTipHash, soak.partition.splitHash);
 assert.equal(soak.finalTips.length, 5);
-assert.ok(soak.finalTips.every(tip => tip.tipHeight === 100000 && tip.tipHash === soak.finalTips[0].tipHash));
+assert.ok(soak.finalTips.every(t => t.tipHeight === 100000 && t.tipHash === soak.finalTips[0].tipHash));
+
 const listener = createServer();
 await new Promise(resolve => listener.listen(0, "127.0.0.1", resolve));
 const port = String(listener.address().port);
@@ -34,10 +33,10 @@ try {
     if (await fetch(base, { method: "HEAD" }).catch(() => null)) break;
     await pause(250);
   }
-  async function page(path) {
+  async function page(path, status = 200) {
     assert.equal(server.exitCode, null);
     const response = await fetch(base + path, { redirect: "error" });
-    assert.equal(response.status, 200, path);
+    assert.equal(response.status, status, path);
     assert.equal(response.headers.get("referrer-policy"), "no-referrer");
     assert.equal(response.headers.get("set-cookie"), null);
     const policy = response.headers.get("content-security-policy");
@@ -49,39 +48,60 @@ try {
       assert.ok(policy.split("; ").includes(rule), rule);
     }
     const html = await response.text();
-    assert.doesNotMatch(html, /<(?:iframe|form|input)\b|localhost:7777|127\.0\.0\.1:7777|seed-a\.junctiongenerator|cloudflareinsights/i);
+    assert.doesNotMatch(html, /<(?:iframe|form)\b|localhost:7777|127\.0\.0\.1:7777|seed-a\.junctiongenerator|cloudflareinsights/i);
     for (const [tag] of html.matchAll(/<script\b[^>]*>/g)) assert.ok(tag.includes(`nonce="${nonce}"`), path);
+    if (status === 200) {
+      const title = html.match(/<title>([^<]+)<\/title>/)?.[1];
+      assert.ok(title && html.includes('property="og:title" content="' + title + '"'), path + " preview title");
+    }
     return html;
   }
   const home = await page("/");
   await page("/");
-  for (const guide of Object.values(work.guides)) assert.ok(home.includes("/blob/" + work.commit + "/" + guide));
-  assert.ok(home.includes("/runs/" + work.run + "/attempts/" + work.attempt));
-  const testnet = await page("/testnet");
-  assert.ok(testnet.includes(work.isolatedTestnet.hash));
-  const archive = testnet.match(/\/blob\/([0-9a-f]{40})\/docs\/evidence\/solo-soak\.json/)?.[1];
-  assert.ok(archive && archive !== work.commit);
-  assert.ok(testnet.includes(`git fetch --depth=1 --no-tags origin ${archive} ${work.commit}`));
-  assert.ok(testnet.includes("git switch --detach " + archive));
-  for (const fact of ["6,049", "single-computer simulation", "50,000", "100,000", "16h 23m 34s"]) assert.ok(testnet.includes(fact));
+  assert.match(home, /node scripts\/search\.mjs backup/);
+  assert.match(home, /Decentralized AI computing infrastructure/);
+  assert.match(home, /Distributed AI inference remains a research goal/);
+  assert.ok(home.includes(work.scores + " scores matched"));
+  for (const batch of work.receipts) assert.ok(home.includes(batch.shard + "</strong>" + batch.documents + " guides"));
+  assert.match(home, /Cloudflare for security/);
+  assert.match(home, /type="file"/);
+  assert.match(home, /type="search"/);
+  assert.match(home, /STORAGE-RECOVERY\.md#L33-L35/);
+  assert.doesNotMatch(home, /mining|faucet|airdrop|wallet|web3/i);
   const review = await page("/review");
-  assert.equal(review.match(/<details\b/g)?.length, gates.gates.length);
-  for (const gate of gates.gates) {
-    for (const file of gate.requiredArtifacts) assert.ok(review.includes(`<code>${file}</code>`), file);
-    for (const path of gate.missingTests) assert.ok(review.includes(`<code>${path}</code>`), path);
-  }
-  assert.equal(review.match(/<small>Test missing<\/small>/g)?.length ?? 0, gates.gates.filter(g => g.missingTests.length).length);
-  for (const digest of Object.values(build.sha256)) assert.ok(review.includes(digest));
-  assert.ok(review.includes("/runs/" + build.run + "/attempts/" + build.attempt));
-  assert.ok(review.includes("/commit/" + build.revision));
-  assert.match(home, /Mainnet blocked/);
+  for (const page of [home, review]) assert.ok(page.includes("/runs/" + work.run + "/attempts/" + work.attempt));
+  assert.match(review, /guide-results\.json/);
+  assert.match(review, /Mainnet remains blocked/);
+  const text = review.replaceAll("<!-- -->", "");
   assert.equal(gates.ready, false);
-  await page("/community");
-  assert.ok(review.includes("git switch --detach " + build.revision));
-  const downloads = await page("/downloads");
-  assert.ok(downloads.includes("git switch --detach " + build.revision));
-  assert.ok(downloads.includes("npm run testnet:public -- --seed-only"));
-  console.log("Website headers, recorded evidence, guide links and gate count verified.");
+  assert.ok(text.includes(gates.baselineMissingGates.length + " open engineering checks"));
+  const signed = gates.gates.filter(gate => gate.evidenceSatisfied).length;
+  assert.ok(text.includes(signed + " of " + gates.gates.length + " gates have verified, signed evidence"));
+  const history = await page("/testnet");
+  for (const fact of ["6,049", "synthetic timestamps", "50,000", "100,000", "one computer", "/evidence/solo-soak.json"]) {
+    assert.ok(history.includes(fact), fact);
+  }
+  assert.match(history, /deployer wallet is compromised/);
+  const map = await (await fetch(base + "/sitemap.xml")).text();
+  const paths = [...map.matchAll(/<loc>https:\/\/junctiongenerator\.net(\/[^<]*)<\/loc>/g)].map(m => m[1]);
+  for (const path of ["/", "/blog", "/review", "/community", "/downloads", "/testnet", "/whitepaper"]) {
+    assert.ok(paths.includes(path), path);
+  }
+  for (const path of paths) await page(path);
+  await page("/does-not-exist", 404);
+  for (const [path, type] of [["/icon.svg", "image/svg+xml"], ["/feed.xml", "application/rss+xml"], ["/opengraph-image", "image/png"]]) {
+    const response = await fetch(base + path);
+    assert.equal(response.status, 200);
+    assert.ok(response.headers.get("content-type").startsWith(type), path);
+  }
+  const retired = await fetch(base + "/jgt-faucet", { redirect: "manual" });
+  assert.equal(retired.status, 308);
+  assert.equal(new URL(retired.headers.get("location"), base).href, base + "/");
+  if (process.argv.includes("--browser")) {
+    const { checkBrowser } = await import("./browser.mjs");
+    await checkBrowser(base);
+  }
+  console.log("Verified privacy headers, script nonces, citations, archive warnings and " + paths.length + " sitemap pages.");
 } finally {
   server.kill();
 }

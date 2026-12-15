@@ -3,8 +3,13 @@ name: Website and Worker
 on:
   push:
     paths: &inputs
+      - "README.md"
       - "docs/evidence/**"
       - "docs/mainnet/gate-status.json"
+      - "packages/jgc-node/docs/*.md"
+      - "docs/mainnet/ASSIGNED_WORK.md"
+      - "docs/LOCAL_MODEL_BENCHMARK.md"
+      - "packages/jg-codegen/README.md"
       - "src/**"
       - "public/**"
       - "worker/**"
@@ -14,6 +19,7 @@ on:
       - "scripts/relayer/**"
       - "scripts/deploy/**"
       - "scripts/test/**"
+      - "scripts/search.mjs"
       - "tools/jgt-rescue/**"
       - "package.json"
       - "yarn.lock"
@@ -28,6 +34,22 @@ permissions:
   contents: read
 
 jobs:
+  search:
+    name: Search and source checks / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 22
+      - run: node --test scripts/test/search.test.mjs
+
   website:
     name: Website lint and build
     runs-on: ubuntu-latest
@@ -40,7 +62,7 @@ jobs:
       - run: yarn install --frozen-lockfile --ignore-scripts
       - run: yarn lint
       - run: yarn build
-      - run: node scripts/test/website.mjs
+      - run: yarn test:site --browser
 
   worker-api:
     name: Worker JavaScript syntax

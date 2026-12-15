@@ -3,12 +3,12 @@ import Link from "next/link";
 import { BLOG_POSTS } from "@/lib/blogPosts";
 
 export const metadata: Metadata = {
-  title: "Blog | Junction Generator",
-  description: "Technical writing on Proof-of-Useful-Compute, verifiable AI inference, crypto security, and the JGC protocol.",
+  title: "Field notes | Junction Generator",
+  description: "Archived engineering notes on distributed computing, verification and network security.",
   alternates: { canonical: "/blog", types: { "application/rss+xml": "/feed.xml" } },
   openGraph: {
-    title: "Junction Generator Blog",
-    description: "Technical writing on Proof-of-Useful-Compute, verifiable AI inference, crypto security, and the JGC protocol.",
+    title: "Field notes | Junction Generator",
+    description: "Archived engineering notes on distributed computing, verification and network security.",
     url: "/blog",
     type: "website",
   },
@@ -20,7 +20,7 @@ export default function BlogIndexPage() {
       <header className="intro">
         <p className="eyebrow">From the archive</p>
         <h1>Field notes.</h1>
-        <p className="lead">Research and engineering notes from earlier stages of Junction Generator. For the current testnet, <Link href="/testnet">check the evidence →</Link></p>
+        <p className="lead">Research and engineering notes from earlier stages of Junction Generator. For the experiment’s current status, <Link href="/testnet">see the research notes →</Link></p>
       </header>
       {BLOG_POSTS.map(post => (
         <article className="entry stack" key={post.slug}>

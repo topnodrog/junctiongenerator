@@ -1,104 +1,66 @@
 import Link from "next/link";
-import { documents, gates, repository, result, run, runDate, signed } from "@/lib/project";
-
-const questions: Record<keyof typeof result.guides, string> = {
-  observe: "How do I run an observer?",
-  recover: "How does wallet recovery work?",
-  work: "How is a job assigned?",
-  privacy: "What would private payments require?",
-  review: "How can I review the project?",
-  release: "What evidence can close a gate?",
-};
-
-function WorkFigure() {
-  return (
-    <figure className="work">
-      <figcaption><span>Guide search</span><time>{runDate} UTC</time></figcaption>
-      <svg viewBox="0 0 460 254" role="img" aria-label={result.receipts.map(r =>
-        `${r.shard} ranked ${r.documents} documents`).join(". ") + `. ${result.scores} scores produced six guide matches.`}>
-        <g fill="none" strokeWidth="1.6">
-          <path stroke="var(--mint)" d="M148 69 H179 Q193 69 193 83 V112 Q193 127 209 127 H241" />
-          <path stroke="var(--blue)" d="M148 185 H179 Q193 185 193 171 V142 Q193 127 209 127 H241" />
-          <path stroke="var(--muted)" d="M297 127 H349" />
-        </g>
-        {result.receipts.map(({ shard, documents }, i) => (
-          <g key={shard} transform={`translate(7 ${i * 116 + 24})`} fill={i ? "var(--blue)" : "var(--mint)"}>
-            <text y="10" fontSize="17" fontWeight="550">{shard}</text>
-            {Array.from({ length: documents }, (_, n) => (
-              <rect key={n} x={n % 10 * 14} y={29 + Math.floor(n / 10) * 19} width="10" height="15" rx="2" />
-            ))}
-            <text y="86" className="mono" fontSize="13" fill="var(--muted)">{documents} docs</text>
-          </g>
-        ))}
-        <circle cx="268" cy="127" r="35" fill="var(--bg)" stroke="var(--line)" />
-        <path d="m255 127 9 9 17-19" stroke="var(--mint)" fill="none" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
-        <g textAnchor="middle">
-          <text x="268" y="186" fill="currentColor" fontSize="17">{result.scores} scores</text>
-          <text x="268" y="205" className="mono" fill="var(--muted)" fontSize="12">replayed</text>
-          {Object.keys(result.guides).map((question, i) => (
-            <g key={question} transform={`translate(354 ${79 + 17 * i})`}>
-              <rect width="10" height="10" rx="2" fill="var(--mint)" />
-              <rect x="17" width={i % 2 ? 56 : 70} height="10" rx="2" fill="currentColor" opacity=".68" />
-            </g>
-          ))}
-          <text x="397" y="205" fill="currentColor" fontSize="17">{Object.keys(result.guides).length} guides</text>
-        </g>
-      </svg>
-      <div className="run-link">
-        <span>Recorded on GitHub Actions</span>
-        <a href={run}>Inspect run ↗</a>
-      </div>
-    </figure>
-  );
-}
+import Search from "@/components/Search";
+import { archive, experiment, repository, source } from "@/lib/project";
 
 export default function Home() {
   return (
-    <main className="wrap" id="top">
-      <section className="hero" aria-labelledby="title">
-        <div>
-          <p className="eyebrow">Useful compute · Testnet demo</p>
-          <h1 id="title">One search.<br /><span>Two machines.</span></h1>
-          <p className="lead">Junction Generator used two hosted machines to rank {documents} public documents for six questions. Read the guides they found and check every score.</p>
+    <main>
+      <section className="hero wrap" aria-labelledby="headline">
+        <div className="pitch">
+          <p className="eyebrow"><span className="signal" />Research prototype</p>
+          <h1 id="headline">Decentralized <em>AI computing</em> infrastructure.</h1>
+          <p className="lead">We’re building a way for independently operated computers to share AI workloads. Our first step is making the work easy to check.</p>
           <div className="actions">
-            <a href="#guides" className="button">Browse the guides ↓</a>
-            <Link href="/testnet" className="button secondary">Verify the run →</Link>
+            <Link className="button" href="/review">Explore the research →</Link>
+            <a href="#demo">Try the local demo ↓</a>
           </div>
         </div>
-        <WorkFigure />
+        <figure className="run">
+          <figcaption>Document ranking <span>Recorded run · 14 Dec 2026</span></figcaption>
+          <div className="workers">
+            <div><strong>Linux</strong>19 guides</div>
+            <div><strong>Windows</strong>10 guides</div>
+          </div>
+          <svg viewBox="0 0 320 72" preserveAspectRatio="none" width="100%" height="72" aria-hidden="true">
+            <path d="M76 0V9Q76 32 99 32H137Q160 32 160 55V72M244 0V9Q244 32 221 32H183Q160 32 160 55" stroke="#355cce" fill="none" strokeWidth="2" />
+            <circle cx="76" cy="7" r="4" fill="#355cce" /><circle cx="244" cy="7" r="4" fill="#355cce" />
+          </svg>
+          <div className="replay">
+            <span aria-hidden="true">✓</span>
+            <div><strong>174 scores matched</strong>29 public guides × 6 topics</div>
+          </div>
+          <div className="run-links"><a href={experiment}>GitHub run ↗</a><a href={archive + "/evidence/guide-work/guide-results.json"}>Results ↗</a></div>
+        </figure>
       </section>
-
-      <aside className="status-line" id="status">
-        <strong>Mainnet blocked</strong>
-        <span>{signed} of {gates.gates.length} gates have signed evidence. {gates.baselineMissingGates.length} engineering checks remain open.</span>
-        <Link href="/review#readiness">Check the gates →</Link>
-      </aside>
-
-      <section className="band" id="guides">
-        <div>
-          <p className="eyebrow">Search results</p>
-          <h2>Six starting points</h2>
-          <p>Each link opens the highest-scoring guide at the version the machines read.</p>
-          <a href={`${repository}/commit/${result.commit}`} className="mono">Source {result.commit.slice(0, 8)} ↗</a>
+      <section className="study" id="how">
+        <div className="wrap band">
+          <div className="stack">
+            <p className="eyebrow">How it works</p>
+            <h2>Split the work.<br />Check the result.</h2>
+            <p>Two GitHub-hosted machines ranked public guides. A fresh machine repeated the calculations and checked the signed results. Anyone can inspect the inputs and replay the test.</p>
+            <a className="more" href={archive + "/PUBLIC_WORK.md#reproduce-the-published-search"}>Reproduce the run ↗</a>
+          </div>
+          <div className="stack">
+            <p className="eyebrow">What’s next</p>
+            <h2>From ranking to AI inference.</h2>
+            <p>The project controlled both machines in this experiment. Running models on independent hardware raises harder questions about privacy, different processors and how to verify an answer. Distributed AI inference remains a research goal.</p>
+            <a className="more" href={source + "/packages/jgc-node/docs/BACK-CHECKER-ARCHITECTURE.md"}>Read the verification design ↗</a>
+          </div>
         </div>
-        <ol className="guides">
-          {(Object.keys(questions) as (keyof typeof questions)[]).map((key, i) => (
-            <li key={key}><a href={`${repository}/blob/${result.commit}/${result.guides[key]}`}>
-              <span className="mono">0{i + 1}</span>{questions[key]}<span aria-hidden="true">↗</span>
-            </a></li>
-          ))}
-        </ol>
       </section>
-
-      <section className="band" id="how-it-works">
-        <div>
-          <p className="eyebrow">What the run shows</p>
-          <h2>A result anyone can replay</h2>
-        </div>
+      <Search />
+      <section className="wrap band" id="support">
         <div className="stack">
-          <p>Two hosted virtual machines signed their scores with disposable keys. A fresh Linux machine recomputed the scores and included both receipts in an isolated test block. A Windows machine reproduced the block and checked it again after restart.</p>
-          <p>All four jobs ran under one project. Independent operators, payment privacy and paid work still need evidence. Test coins have no monetary value.</p>
-          <div className="links"><Link href="/testnet">View the evidence →</Link><Link href="/review">Help with review →</Link></div>
+          <p className="eyebrow">Contribute</p>
+          <h2>Help check our work.</h2>
+          <p>Reproduce a published calculation, test the open-source search tool or review how the prototype handles a failed job.</p>
+          <div className="actions"><Link href="/community">Get involved →</Link><a href={repository}>Browse the code ↗</a></div>
+        </div>
+        <div className="terminal" id="offline">
+          <p><span aria-hidden="true">›_</span> Run the local demo offline</p>
+          <p>Clone the <a href={repository}>repository</a> and open its folder. Use Node.js 22 or 24. No package install or API key needed.</p>
+          <pre><code>node scripts/search.mjs backup</code></pre>
+          <p>Expect two sample matches. Add a file path after the query to search your own notes.</p>
         </div>
       </section>
     </main>
