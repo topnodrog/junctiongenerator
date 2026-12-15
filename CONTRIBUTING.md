@@ -1,6 +1,6 @@
 # Contributing to Junction Generator
 
-Start with [the search example](README.md#try-it-in-a-clean-checkout). Use public or made-up data only. Follow the [code of conduct](CODE_OF_CONDUCT.md). Report security issues [privately](SECURITY.md).
+Start with [the search example](README.md#try-the-local-demo). Use public or made-up data only. Follow the [code of conduct](CODE_OF_CONDUCT.md). Report security issues [privately](SECURITY.md).
 
 ## Reproduce one issue
 

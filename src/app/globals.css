@@ -89,7 +89,6 @@ mark { background: #dcfaad; color: #203717; }
 .pager button:enabled:hover { background: var(--blue); color: #fff; }
 
 .band { padding-block: clamp(58px, 6.6vw, 106px); align-items: start; }
-#how { border-top: 1px solid var(--line); }
 .stack > * + * { margin-top: 17px; }
 .terminal { min-width: 0; border-radius: 16px; color: #d4def3; background: #122344; padding: clamp(20px, 2.5vw, 34px); font-size: 1rem; }
 .terminal p:first-child { color: white; font-size: .95rem; margin-bottom: 16px; }
@@ -150,4 +149,30 @@ mark { background: #dcfaad; color: #203717; }
   .result { min-height: 193px; }
   .pager button { width: 42px; height: 40px; }
   .prose ul, .prose ol { padding-left: 1.34em; }
+}
+
+.run { margin: 0; padding: clamp(22px, 3vw, 42px); border-radius: 24px; background: radial-gradient(#bdcef3 1px, transparent 1px) 0 0/16px 16px, #e5edff; color: #223a69; }
+.run figcaption, .run-links, .replay { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.run figcaption { font-weight: 620; line-height: 1.3; font-size: 1.13rem; margin-bottom: 30px; }
+.run figcaption span, .run-links { font: 500 .81rem/1.5 var(--mono), monospace; }
+.run-links { margin-top: 25px; }
+.workers { display: grid; grid-template-columns: 1fr 1fr; gap: 6%; text-align: center; }
+.workers div, .replay { background: white; padding: 19px 10px; border-radius: 14px; box-shadow: 0 4px 16px #1437790d; font-size: 1rem; }
+.run strong { display: block; font-size: clamp(1.2rem, 2vw, 1.58rem); line-height: 1.3; letter-spacing: -.03em; font-weight: 600; }
+.run svg, #headline em { display: block; }
+.replay { justify-content: center; background: #152e5e; color: #d9e8ff; gap: 15px; }
+.replay strong { color: #fff; }
+.replay > span { line-height: 36px; text-align: center; background: #c6f899; border-radius: 50%; width: 36px; font-weight: 700; color: #153c27; }
+.more { display: inline-block; }
+#demo .pitch h2 { margin-block: 16px; }
+#demo .hint { max-width: 31em; }
+#support { border-top: 1px solid var(--line); }
+@media (max-width: 510px) {
+  .run { padding: 20px; }
+  .run figcaption { margin-bottom: 20px; }
+  .run-links { margin-top: 17px; }
+  .run svg { height: 52px; }
+  .replay { gap: 9px; }
+  .replay > span { line-height: 27px; width: 27px; }
+  .replay div { font-size: .85rem; }
 }

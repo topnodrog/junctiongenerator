@@ -1,43 +1,66 @@
 import Link from "next/link";
 import Search from "@/components/Search";
-import { experiment, repository } from "@/lib/project";
+import { archive, experiment, repository, source } from "@/lib/project";
 
 export default function Home() {
   return (
     <main>
-      <Search />
-      <section className="wrap band" id="how">
-        <div className="stack">
-          <p className="eyebrow">How it works</p>
-          <h2>See why a line matched.</h2>
-          <p>Search a log, a runbook or your notes. Each exact word you enter counts once per line, regardless of case. Lines that match more words come first. Ties keep their original order.</p>
-          <p>The samples use eight short passages from our engineering guides. Each one links to a specific revision on GitHub.</p>
+      <section className="hero wrap" aria-labelledby="headline">
+        <div className="pitch">
+          <p className="eyebrow"><span className="signal" />Research prototype</p>
+          <h1 id="headline">Decentralized <em>AI computing</em> infrastructure.</h1>
+          <p className="lead">We’re building a way for independently operated computers to share AI workloads. Our first step is making the work easy to check.</p>
+          <div className="actions">
+            <Link className="button" href="/review">Explore the research →</Link>
+            <a href="#demo">Try the local demo ↓</a>
+          </div>
         </div>
-        <div className="terminal">
-          <p><span aria-hidden="true">›_</span> Run it offline</p>
+        <figure className="run">
+          <figcaption>Document ranking <span>Recorded run · 14 Dec 2026</span></figcaption>
+          <div className="workers">
+            <div><strong>Linux</strong>19 guides</div>
+            <div><strong>Windows</strong>10 guides</div>
+          </div>
+          <svg viewBox="0 0 320 72" preserveAspectRatio="none" width="100%" height="72" aria-hidden="true">
+            <path d="M76 0V9Q76 32 99 32H137Q160 32 160 55V72M244 0V9Q244 32 221 32H183Q160 32 160 55" stroke="#355cce" fill="none" strokeWidth="2" />
+            <circle cx="76" cy="7" r="4" fill="#355cce" /><circle cx="244" cy="7" r="4" fill="#355cce" />
+          </svg>
+          <div className="replay">
+            <span aria-hidden="true">✓</span>
+            <div><strong>174 scores matched</strong>29 public guides × 6 topics</div>
+          </div>
+          <div className="run-links"><a href={experiment}>GitHub run ↗</a><a href={archive + "/evidence/guide-work/guide-results.json"}>Results ↗</a></div>
+        </figure>
+      </section>
+      <section className="study" id="how">
+        <div className="wrap band">
+          <div className="stack">
+            <p className="eyebrow">How it works</p>
+            <h2>Split the work.<br />Check the result.</h2>
+            <p>Two GitHub-hosted machines ranked public guides. A fresh machine repeated the calculations and checked the signed results. Anyone can inspect the inputs and replay the test.</p>
+            <a className="more" href={archive + "/PUBLIC_WORK.md#reproduce-the-published-search"}>Reproduce the run ↗</a>
+          </div>
+          <div className="stack">
+            <p className="eyebrow">What’s next</p>
+            <h2>From ranking to AI inference.</h2>
+            <p>The project controlled both machines in this experiment. Running models on independent hardware raises harder questions about privacy, different processors and how to verify an answer. Distributed AI inference remains a research goal.</p>
+            <a className="more" href={source + "/packages/jgc-node/docs/BACK-CHECKER-ARCHITECTURE.md"}>Read the verification design ↗</a>
+          </div>
+        </div>
+      </section>
+      <Search />
+      <section className="wrap band" id="support">
+        <div className="stack">
+          <p className="eyebrow">Contribute</p>
+          <h2>Help check our work.</h2>
+          <p>Reproduce a published calculation, test the open-source search tool or review how the prototype handles a failed job.</p>
+          <div className="actions"><Link href="/community">Get involved →</Link><a href={repository}>Browse the code ↗</a></div>
+        </div>
+        <div className="terminal" id="offline">
+          <p><span aria-hidden="true">›_</span> Run the local demo offline</p>
           <p>Clone the <a href={repository}>repository</a> and open its folder. Use Node.js 22 or 24. No package install or API key needed.</p>
           <pre><code>node scripts/search.mjs backup</code></pre>
           <p>Expect two sample matches. Add a file path after the query to search your own notes.</p>
-        </div>
-      </section>
-      <section className="study">
-        <div className="wrap band">
-          <div className="stack">
-            <p className="eyebrow">Research · December 2026</p>
-            <h2>Can two machines agree on a reading list?</h2>
-          </div>
-          <div className="stack">
-            <p>We split 29 public guides between Linux and Windows on GitHub Actions. A separate job recalculated all 174 scores for six topics. The results matched.</p>
-            <p>That experiment used a different ranking method. Today’s browser search runs entirely on your device.</p>
-            <div className="actions"><Link href="/review">Explore the experiment →</Link><a href={experiment}>View run ↗</a></div>
-          </div>
-        </div>
-      </section>
-      <section className="wrap band" id="support">
-        <div className="stack"><p className="eyebrow">Open source</p><h2>Help improve search.</h2></div>
-        <div className="stack">
-          <p>Found an unexpected match? A tiny example with invented text makes a useful bug report. Keep your real files private.</p>
-          <div className="actions"><Link href="/community">Contribute →</Link><a href={repository}>Browse the code ↗</a></div>
         </div>
       </section>
     </main>
