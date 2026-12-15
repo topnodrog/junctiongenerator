@@ -1,0 +1,34 @@
+name: Document search or website problem
+description: Show a result we can reproduce with invented text.
+title: "[Search] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue is **public**. Use invented examples only. Omit private content, paths, personal details and screenshots with real files.
+        For a vulnerability, [report privately](https://github.com/topnodrog/junctiongenerator/security/advisories/new).
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Where did you see it?
+      options:
+        - Browser search
+        - Command line
+        - Website or documentation
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: How can we reproduce it?
+      description: Use the sample docs or a few made-up lines and the exact query. For a layout issue, include the page and browser.
+      placeholder: Search the sample docs for "checksum failure" and select Next match.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What did you expect and what happened?
+      description: Include a commit or version if you ran the tool locally.
+    validations:
+      required: true

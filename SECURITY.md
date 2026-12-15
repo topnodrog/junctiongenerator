@@ -1,24 +1,26 @@
 # Security policy
 
-**Last updated:** 2026-11-02
-**Project status:** JGC is a **zero-value testnet candidate**. No value-bearing JGC mainnet has been launched. JGT is a legacy Base token; its original deployer wallet is compromised and must never be used.
+**Last updated:** 2026-12-15
+The local document search and its website are open for review. JGTC is experimental and has no monetary value. JGC mainnet remains blocked. The original deployer of legacy JGT on Base is compromised and must never be used.
 
 ## Supported scope
 
 | Surface | In scope | Notes |
 | --- | --- | --- |
 | `packages/jgc-node` | Yes | Consensus, P2P transport/sessions, storage, wallet, proof verification, launcher and release tooling. |
-| `api/` (Cloudflare Worker), `src/proxy.ts` | Yes | Public forms, Turnstile, rate limiting, CORS, CSP and owner/automation bearer routes. |
+| `worker/` (separate Cloudflare Worker) | Yes | Legacy forms, Turnstile, rate limiting, CORS and authenticated routes. |
 | `contracts/` | Reference only | Known-broken market/staking/dispenser sources are explicitly do-not-deploy. Report only if they are accidentally deployed or funded. |
-| Public website content | Yes | XSS/CSP bypasses, misleading live claims, exposed secrets. |
+| Website and document search (`src/`, `scripts/search.mjs`) | Yes | File and query privacy, unsafe rendering, CSP bypasses, exposed secrets and misleading live claims. |
 | Deployment kit `packages/jgc-node/deploy/selfhosted` | Yes | Exposed private status, TLS/firewall mistakes, credential leaks. |
 | Legacy `deploy/google`, `deploy/fly`, `deploy/monitor` | Archived | No longer used for new deployments; report only if an active workflow still depends on them. |
 
 ## Reporting
 
-Report vulnerabilities through a private GitHub security advisory on `topnodrog/junctiongenerator` (Security → Advisories → Report a vulnerability). If that is unavailable, open a minimal issue asking for a private channel — do **not** include exploit details, secrets or personal data in a public issue.
+For document search, use a tiny invented file and query. Never attach a private file or paste a real search history.
 
-Include: affected commit/tag, component, reproduction steps, impact, and a suggested severity. Do not include private keys, wallet keystores, bearer tokens, Turnstile secrets, database credentials or live user data.
+Use [GitHub’s private vulnerability report](https://github.com/topnodrog/junctiongenerator/security/advisories/new). If unavailable, [ask the maintainer for a private channel](mailto:jgordon5240@gmail.com?subject=Junction%20Generator%20private%20report). Keep sensitive details out of email and public issues.
+
+Include the affected commit or tag, component, reproduction steps, impact and a suggested severity in the private report. Do not include private keys, wallet keystores, bearer tokens, Turnstile secrets, database credentials or live user data.
 
 ## Response
 

@@ -1,111 +1,27 @@
-import React from "react";
-
-/**
- * Renders the lightweight markdown dialect used by blog posts
- * (## headings, -/1. lists, | tables, **bold**). Server-safe: no hooks.
- */
-export default function BlogPostBody({ content }: { content: string }) {
-  return <div style={{ color: "var(--text-primary)", fontSize: "15px" }}>{renderContent(content)}</div>;
+// Only the formatting used by the checked-in notes. Text stays escaped by React.
+function inline(text: string) {
+  return text.split(/\*\*(.+?)\*\*/g).map((part, i) => i % 2 ? <strong key={i}>{part}</strong> : part);
 }
 
-function renderContent(content: string) {
-  const lines = content.split("\n");
-  const elements: React.ReactNode[] = [];
-  let tableRows: string[] = [];
-  let listItems: string[] = [];
-  let listType: "ul" | "ol" | null = null;
-  let key = 0;
-
-  const flushList = () => {
-    if (listItems.length > 0 && listType) {
-      const Tag = listType === "ul" ? "ul" : "ol";
-      elements.push(
-        <Tag key={key++} style={{ margin: "12px 0", paddingLeft: "20px" }}>
-          {listItems.map((item, li) => (
-            <li key={li} style={{ marginBottom: "6px", color: "var(--text-secondary)", lineHeight: 1.6 }}>{item}</li>
-          ))}
-        </Tag>
-      );
-      listItems = [];
-      listType = null;
-    }
-  };
-
-  const flushTable = () => {
-    if (tableRows.length > 0) {
-      const rows = tableRows.filter(r => r.trim() && !r.match(/^\|[-| ]+$/));
-      elements.push(
-        <div key={key++} style={{ overflowX: "auto", margin: "16px 0" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "13px" }}>
-            <tbody>
-              {rows.map((row, ri) => {
-                const cells = row.split("|").filter(c => c.trim());
-                return (
-                  <tr key={ri} style={{ borderBottom: "1px solid var(--glass-border)" }}>
-                    {cells.map((cell, ci) => (
-                      ri === 0 ?
-                        <th key={ci} style={{ padding: "8px 12px", textAlign: "left", color: "var(--color-purple)", fontWeight: 700, background: "rgba(155,81,224,0.05)" }}>{cell.trim()}</th> :
-                        <td key={ci} style={{ padding: "8px 12px", color: "var(--text-secondary)" }}>{cell.trim()}</td>
-                    ))}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      );
-      tableRows = [];
-    }
-  };
-
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    const trimmed = line.trim();
-
-    if (trimmed.startsWith("|")) {
-      flushList();
-      tableRows.push(trimmed);
-      continue;
-    }
-
-    flushTable();
-
-    if (trimmed.startsWith("- ")) {
-      if (listType !== "ul") {
-        flushList();
-        listType = "ul";
+export default function BlogPostBody({ content }: { content: string }) {
+  return <div className="prose">
+    {content.trim().split(/\r?\n\s*\r?\n/).map((block, i) => {
+      if (block.startsWith("## ")) return <h2 key={i}>{block.slice(3)}</h2>;
+      if (block.startsWith("> ")) return <blockquote key={i}>{inline(block.slice(2))}</blockquote>;
+      const lines = block.split(/\r?\n/);
+      if (/^(-|\d+\.) /.test(block)) {
+        const List = block.startsWith("-") ? "ul" : "ol";
+        return <List key={i}>{lines.map((line, j) =>
+          <li key={j}>{inline(line.replace(/^(-|\d+\.) /, ""))}</li>)}</List>;
       }
-      listItems.push(trimmed.replace(/^- /, ""));
-      continue;
-    }
-
-    if (trimmed.match(/^\d+\./)) {
-      if (listType !== "ol") {
-        flushList();
-        listType = "ol";
+      if (block.startsWith("|")) {
+        const [head, , ...rows] = lines.map(line => line.split("|").slice(1, -1).map(cell => cell.trim()));
+        return <table key={i}>
+          <thead><tr>{head.map((cell, j) => <th scope="col" key={j}>{inline(cell)}</th>)}</tr></thead>
+          <tbody>{rows.map((row, j) => <tr key={j}>{row.map((cell, k) => <td key={k}>{inline(cell)}</td>)}</tr>)}</tbody>
+        </table>;
       }
-      listItems.push(trimmed.replace(/^\d+\.\s*/, ""));
-      continue;
-    }
-
-    flushList();
-
-    if (trimmed.startsWith("## ")) {
-      elements.push(<h2 key={key++} style={{ fontSize: "18px", fontWeight: 700, marginTop: "28px", marginBottom: "12px", color: "var(--color-cyan)" }}>{trimmed.replace("## ", "")}</h2>);
-    } else if (trimmed.startsWith("**") && trimmed.endsWith("**")) {
-      elements.push(<p key={key++} style={{ fontWeight: 700, color: "var(--text-primary)", margin: "12px 0" }}>{trimmed.replace(/\*\*/g, "")}</p>);
-    } else if (trimmed.length > 0) {
-      const withBold = trimmed.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
-      elements.push(
-        <p
-          key={key++}
-          style={{ margin: "12px 0", color: "var(--text-secondary)", lineHeight: 1.75 }}
-          dangerouslySetInnerHTML={{ __html: withBold }}
-        />
-      );
-    }
-  }
-  flushList();
-  flushTable();
-  return elements;
+      return <p key={i}>{inline(block)}</p>;
+    })}
+  </div>;
 }

@@ -4,44 +4,45 @@
   "private": true,
   "packageManager": "yarn@1.22.22",
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=20.9.0"
   },
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
     "lint": "eslint src next.config.ts eslint.config.mjs",
-    "vercel:budget": "node scripts/vercel-function-budget.mjs --max 0"
+    "vercel:budget": "node scripts/vercel-function-budget.mjs --max 0",
+    "test": "node --test scripts/test/search.test.mjs",
+    "test:site": "node scripts/test/website.mjs"
   },
   "dependencies": {
     "ethers": "^6.16.0",
-    "lightningcss": "^1.32.0",
     "next": "16.4.5",
     "react": "19.2.4",
     "react-dom": "19.2.4"
   },
   "devDependencies": {
-    "@tailwindcss/postcss": "^4",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "axe-core": "4.14.1",
     "eslint": "^9",
-    "eslint-config-next": "16.3.3",
-    "tailwindcss": "^4",
+    "eslint-config-next": "16.4.5",
+    "playwright-core": "1.66.0",
     "typescript": "^5"
   },
   "resolutions": {
-    "eslint/**/brace-expansion": "1.1.18",
-    "eslint-config-next/**/brace-expansion": "5.0.9",
+    "eslint/**/brace-expansion": "1.1.21",
+    "eslint-config-next/**/zod": "4.6.7",
     "browserslist": "4.28.8",
     "js-yaml": "4.3.2",
     "baseline-browser-mapping": "^2.11.12",
     "nanoid": "3.3.18",
-    "ethers/**/ws": "8.21.0",
+    "ethers/**/ws": "8.23.1",
     "postcss": "^8.5.18",
     "sharp": "^0.35.5"
   },
-  "description": "**Turn Your Vibe Into Verifiable Web3 Code**",
+  "description": "Junction Generator | Reproducible document search and developer tools",
   "directories": {
     "doc": "docs"
   },
@@ -55,5 +56,5 @@
   "bugs": {
     "url": "https://github.com/topnodrog/junctiongenerator/issues"
   },
-  "homepage": "https://github.com/topnodrog/junctiongenerator#readme"
+  "homepage": "https://junctiongenerator.net"
 }

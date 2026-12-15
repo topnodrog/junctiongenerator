@@ -1,70 +1,58 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import localFont from "next/font/local";
-import { headers } from "next/headers";
-import { SecurityProvider } from "@/components/Turnstile";
+import { connection } from "next/server";
+import { repository } from "@/lib/project";
 import "./globals.css";
 
-const outfit = localFont({
-  src: "./fonts/Outfit-Variable.ttf",
-  variable: "--font-outfit",
-  weight: "100 900",
-  display: "swap",
-});
-
-const jetbrainsMono = localFont({
-  src: "./fonts/JetBrainsMono-Variable.ttf",
-  variable: "--font-jetbrains-mono",
-  weight: "100 800",
-  display: "swap",
-});
+const outfit = localFont({ src: "./fonts/Outfit-Variable.ttf", variable: "--outfit", weight: "100 900" });
+const mono = localFont({ src: "./fonts/JetBrainsMono-Variable.ttf", variable: "--mono", weight: "100 800" });
+const title = "Junction Generator | Local document search";
+const description = "Search Markdown and text files on your device. Inspect the matching lines, run the open-source tool offline and reproduce the results.";
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://junctiongenerator.net"),
-  title: "Junction Generator | Make Mining Useful",
-  description: "Junction Generator is building a community-owned Proof-of-Useful-Compute network where everyday devices contribute verifiable local AI inference.",
-  keywords: ["Junction Generator", "JGC", "Proof of Useful Compute", "PoUC", "post-quantum blockchain", "quantum ready", "ML-DSA", "useful compute", "verifiable inference", "Layer-1 blockchain", "AI mining", "OSCRP", "decentralized compute"],
-  alternates: {
-    canonical: "/",
-    types: { "application/rss+xml": "/feed.xml" },
-  },
-  openGraph: {
-    siteName: "Junction Generator",
-    type: "website",
-    url: "/",
-    title: "Junction Generator | Make Mining Useful",
-    description: "A community-owned network turning local AI inference into independently verifiable useful compute.",
-  },
-  twitter: {
-    card: "summary_large_image",
-    title: "Junction Generator | Make Mining Useful",
-    description: "A community-owned network turning local AI inference into independently verifiable useful compute.",
-  },
+  title, description,
+  alternates: { canonical: "/", types: { "application/rss+xml": "/feed.xml" } },
+  openGraph: { siteName: "Junction Generator", type: "website" },
+  twitter: { card: "summary_large_image" },
 };
 
-export default async function RootLayout({
-  children,
-}: Readonly<{
-  children: React.ReactNode;
-}>) {
-  const nonce = (await headers()).get("x-nonce") ?? "";
-  // Site keys are public. The corresponding secret exists only in the Worker.
-  const siteKey = process.env.TURNSTILE_SITE_KEY ?? process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY ?? "0x4AAAAAAEoMz0ExPnpqcG8u";
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  // A fresh script nonce per request requires dynamic rendering.
+  await connection();
   return (
-    <html lang="en" className={`${outfit.variable} ${jetbrainsMono.variable} h-full antialiased`}>
-      <head>
-        <meta name="bitmedia-site-verification" content="de4d905aa1e9998048618692a23f7f2b" />
-        {/* Cloudflare Web Analytics — set NEXT_PUBLIC_CF_BEACON_TOKEN to enable */}
-        {process.env.NEXT_PUBLIC_CF_BEACON_TOKEN && (
-          <script
-            nonce={nonce}
-            defer
-            src="https://static.cloudflareinsights.com/beacon.min.js"
-            data-cf-beacon={`{"token": "${process.env.NEXT_PUBLIC_CF_BEACON_TOKEN}"}`}
-          />
-        )}
-      </head>
-      <body style={{ margin: 0, padding: 0, backgroundColor: "var(--bg-space)", color: "var(--text-primary)" }}>
-        <SecurityProvider nonce={nonce} siteKey={siteKey}>{children}</SecurityProvider>
+    <html lang="en" className={outfit.variable + " " + mono.variable}>
+      <body>
+        <a className="skip" href="#content">Skip to content</a>
+        <header className="wrap mast">
+          <Link className="brand" href="/">
+            <svg width="36" height="36" aria-hidden="true" viewBox="0 0 40 40">
+  <rect width="40" height="40" rx="11" fill="#254edb"/>
+  <path d="M7 11h3c8 0 7 18 16 18h7M7 29h3c8 0 7-18 16-18h7" fill="none" stroke="#fff" strokeWidth="4.6"/>
+  <circle cx="20" cy="20" r="4.2" fill="#c6f899"/>
+</svg>
+            Junction Generator
+          </Link>
+          <nav aria-label="Main">
+            <Link href="/#how">How it works</Link>
+            <Link href="/review">Research</Link>
+            <Link href="/community">Contribute</Link>
+          </nav>
+          <a className="github" href={repository}>GitHub <span aria-hidden="true">↗</span></a>
+        </header>
+        <div id="content" tabIndex={-1}>{children}</div>
+        <footer className="wrap foot">
+          <div><strong>Junction Generator</strong><p>Open tools for reproducible computing.</p></div>
+          <nav aria-label="Project">
+            <Link href="/blog">Field notes</Link>
+            <Link href="/testnet">Testnet</Link>
+            <Link href="/whitepaper">Concept paper</Link>
+            <Link href="/downloads">Downloads</Link>
+            <Link href="/community#hire">Work with James</Link>
+            <a href={repository + "/security/policy"}>Security ↗</a>
+          </nav>
+        </footer>
       </body>
     </html>
   );

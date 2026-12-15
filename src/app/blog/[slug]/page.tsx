@@ -1,3 +1,4 @@
+import { headers } from "next/headers";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -19,7 +20,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
     description: post.excerpt,
     alternates: { canonical: `/blog/${post.slug}` },
     openGraph: {
-      title: post.title,
+      title: `${post.title} | Junction Generator`,
       description: post.excerpt,
       url: `/blog/${post.slug}`,
       type: "article",
@@ -39,6 +40,7 @@ export default async function BlogPostPage({ params }: { params: Promise<{ slug:
   const post = getPost(slug);
   if (!post) notFound();
 
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
   const jsonLd = {
     "@context": "https://schema.org",
     "@type": "BlogPosting",
@@ -51,53 +53,18 @@ export default async function BlogPostPage({ params }: { params: Promise<{ slug:
   };
 
   return (
-    <div style={{ maxWidth: "800px", margin: "0 auto", padding: "120px 24px 80px" }}>
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
-
-      <div style={{ marginBottom: "24px", display: "flex", gap: "16px" }}>
-        <Link href="/blog" className="footer-link" style={{ fontSize: "14px" }}>← All posts</Link>
-        <Link href="/" className="footer-link" style={{ fontSize: "14px" }}>Home</Link>
-      </div>
-
-      <article
-        style={{
-          background: "var(--bg-card)",
-          border: "1px solid var(--glass-border)",
-          borderRadius: 16,
-          padding: "36px",
-        }}
-      >
-        <div style={{ display: "flex", gap: "12px", marginBottom: "14px", alignItems: "center" }}>
-          <span style={{ fontSize: "11px", color: "var(--color-cyan)", background: "rgba(0,242,254,0.08)", padding: "3px 10px", borderRadius: 100, fontWeight: 600, border: "1px solid rgba(0,242,254,0.15)" }}>
-            {post.readTime}
-          </span>
-          <span style={{ fontSize: "11px", color: "var(--text-muted)" }}>{post.date}</span>
-        </div>
-        <h1 style={{ fontSize: "30px", fontWeight: 800, marginBottom: "10px", fontFamily: "var(--font-display)", lineHeight: 1.25 }}>
-          {post.title}
-        </h1>
-        <p style={{ color: "var(--text-secondary)", fontSize: "15px", marginBottom: "24px", lineHeight: 1.6, borderBottom: "1px solid var(--glass-border)", paddingBottom: "24px" }}>
-          {post.excerpt}
-        </p>
+    <main className="wrap reading">
+      <script nonce={nonce} type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }} />
+      <article>
+        <header className="intro">
+          <p className="eyebrow"><time dateTime={post.dateISO}>{post.date}</time> · {post.readTime}</p>
+          <h1>{post.title}</h1>
+          <p className="lead">{post.excerpt}</p>
+          <p className="archive">This archived article reflects the project at publication. <Link href="/testnet">Read the current research status →</Link></p>
+        </header>
         <BlogPostBody content={post.content} />
       </article>
-
-      {/* Post-footer CTAs */}
-      <div style={{ marginTop: "32px", display: "grid", gap: "16px" }}>
-        <div className="glass-container" style={{ padding: "24px", textAlign: "center" }}>
-          <p style={{ color: "var(--text-secondary)", fontSize: "14px", marginBottom: "12px", lineHeight: 1.6 }}>
-            Enjoyed this? Get new posts on Proof-of-Useful-Compute and crypto security in your inbox.
-          </p>
-          <div style={{ display: "flex", gap: "12px", justifyContent: "center", flexWrap: "wrap" }}>
-            <Link href="/#newsletter" className="btn-glow-purple" style={{ textDecoration: "none", fontSize: "13px" }}>
-              Join the Newsletter
-            </Link>
-            <Link href="/#partners" className="btn-glow-cyan" style={{ textDecoration: "none", fontSize: "13px" }}>
-              Getting Started with Crypto?
-            </Link>
-          </div>
-        </div>
-      </div>
-    </div>
+      <div className="actions"><Link href="/blog">← All field notes</Link><a href="/feed.xml">Follow via RSS →</a><Link href="/community">Contribute →</Link></div>
+    </main>
   );
 }

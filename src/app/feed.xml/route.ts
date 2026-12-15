@@ -27,9 +27,9 @@ export function GET() {
   const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0">
   <channel>
-    <title>Junction Generator Blog</title>
+    <title>Junction Generator field notes</title>
     <link>${SITE}/blog</link>
-    <description>Technical writing on Proof-of-Useful-Compute, verifiable AI inference, crypto security, and the JGC protocol.</description>
+    <description>Archived engineering notes on distributed computing, verification and network security.</description>
     <language>en-us</language>
 ${items}
   </channel>
