@@ -44,6 +44,10 @@ try {
   const home = await page("/");
   await page("/");
   assert.match(home, /node scripts\/search\.mjs backup/);
+  assert.match(home, /Decentralized AI computing infrastructure/);
+  assert.match(home, /Distributed AI inference remains a research goal/);
+  assert.match(home, /174 scores matched/);
+  assert.match(home, /Cloudflare for security/);
   assert.match(home, /type="file"/);
   assert.match(home, /type="search"/);
   assert.match(home, /STORAGE-RECOVERY\.md#L33-L35/);

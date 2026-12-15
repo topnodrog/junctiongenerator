@@ -8,7 +8,7 @@ Utility scripts organized by purpose.
 
 ## Structure
 
-- **`search.mjs`** — Local Markdown and text search. See the [example](../README.md#try-it-in-a-clean-checkout). No network or credentials required.
+- **`search.mjs`** — Local Markdown and text search. See the [example](../README.md#try-the-local-demo). No network or credentials required.
 
 - **`deploy/`** — Historical contract deployment scripts; not a general deploy tool
   - `deploy.js` — New JGT token deployment only; requires explicit

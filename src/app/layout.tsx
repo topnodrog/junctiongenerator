@@ -7,8 +7,8 @@ import "./globals.css";
 
 const outfit = localFont({ src: "./fonts/Outfit-Variable.ttf", variable: "--outfit", weight: "100 900" });
 const mono = localFont({ src: "./fonts/JetBrainsMono-Variable.ttf", variable: "--mono", weight: "100 800" });
-const title = "Junction Generator | Local document search";
-const description = "Search Markdown and text files on your device. Inspect the matching lines, run the open-source tool offline and reproduce the results.";
+const title = "Junction Generator | Decentralized AI computing infrastructure";
+const description = "Junction Generator is developing decentralized AI computing infrastructure. See a verified workload across two machines and explore our open-source tools.";
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://junctiongenerator.net"),
@@ -43,7 +43,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         </header>
         <div id="content" tabIndex={-1}>{children}</div>
         <footer className="wrap foot">
-          <div><strong>Junction Generator</strong><p>Open tools for reproducible computing.</p></div>
+          <div><strong>Junction Generator</strong><p>Decentralized AI computing infrastructure.</p></div>
           <nav aria-label="Project">
             <Link href="/blog">Field notes</Link>
             <Link href="/testnet">Testnet</Link>

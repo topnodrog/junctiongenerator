@@ -49,11 +49,11 @@ export default function Search() {
   }
 
   return (
-    <section className="hero wrap" aria-labelledby="headline">
+    <section className="hero wrap" id="demo" aria-labelledby="search-title">
       <div className="pitch">
-        <p className="eyebrow"><span className="signal" />Open-source developer tools</p>
-        <h1 id="headline">Search your docs.<br /><em>Keep them local.</em></h1>
-        <p className="lead">Find the exact line in a stack of Markdown and text files. Every match comes with its source. Your files and searches stay in your browser.</p>
+        <p className="eyebrow">Local demo · Open source</p>
+        <h2 id="search-title">Search your docs.</h2>
+        <p>Try eight cited passages or choose your own text files. This demo runs a simpler search on your device. Each distinct matching word counts once. Ties keep the original order.</p>
         <div className="actions">
           <input hidden type="file" ref={picker} multiple accept=".txt,.md" aria-label="Choose text files"
             onChange={event => {
@@ -74,7 +74,8 @@ export default function Search() {
           }}>{local ? "Clear files" : "Try sample docs"} <span aria-hidden="true">↓</span></button>
         </div>
         <p className="hint" id="limits">Up to 20 .md or .txt files · 1 MiB total</p>
-        <noscript><p>Interactive search needs JavaScript. <a href="#how">Use the offline tool instead.</a></p></noscript>
+        <p className="hint">Your files and searches stay in your browser. The site uses Cloudflare for security and page performance measurements.</p>
+        <noscript><p>Interactive search needs JavaScript. <a href="#offline">Use the offline tool instead.</a></p></noscript>
         {error && <p className="error" role="alert">{error}</p>}
       </div>
 

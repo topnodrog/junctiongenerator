@@ -15,12 +15,12 @@ export function preview(post?: string) {
         Junction Generator
       </div>
       {post ? <div style={{ fontSize: 65, letterSpacing: -2, lineHeight: 1.11 }}>{post}</div> :
-        <div style={{ display: "flex", flexDirection: "column", fontSize: 106, lineHeight: 1.04, letterSpacing: -5 }}>
-          <div>Search your docs.</div>
-          <div style={{ color: "#2149d8" }}>Keep them local.</div>
+        <div style={{ display: "flex", flexDirection: "column", fontSize: 92, lineHeight: 1.04, letterSpacing: -5 }}>
+          <div>Decentralized AI</div>
+          <div style={{ color: "#2149d8" }}>computing infrastructure.</div>
         </div>}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 28 }}>
-        <span style={{ background: "#cdf6a9", padding: "8px 16px" }}>{post ? "Field notes" : "Open-source developer tools"}</span>
+        <span style={{ background: "#cdf6a9", padding: "8px 16px" }}>{post ? "Field notes" : "Research prototype"}</span>
         <span>junctiongenerator.net</span>
       </div>
     </div>, size);

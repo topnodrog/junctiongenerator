@@ -1,10 +1,20 @@
 # <img src="src/app/icon.svg" width="34" alt=""> Junction Generator
 
-**Search technical documents on your own device.** Find a source line in a stack of notes, see which words matched and reproduce the result from a terminal. The browser and command-line tool share a small [ranking function](src/lib/search.mjs).
+**Junction Generator is building decentralized AI computing infrastructure.** The aim is to share AI workloads across independently operated machines and make it possible to check their results. The current prototype demonstrates deterministic work assignment and verification. Distributed model inference remains a research goal.
 
 [Try the website](https://junctiongenerator.net) · [Contribute](CONTRIBUTING.md) · [See test runs](https://github.com/topnodrog/junctiongenerator/actions/workflows/website-ci.yml) · [Report a security issue](SECURITY.md)
 
-## Try it in a clean checkout
+## What runs today
+
+In a [published experiment](https://github.com/topnodrog/junctiongenerator/actions/runs/49243071258/attempts/1), a Linux machine ranked 19 public guides and a Windows machine ranked 10 more. A third job recalculated all 174 scores for six topics. A Windows replay checked that the result survived a restart.
+
+[Read the method and verify the signed batches](https://github.com/topnodrog/junctiongenerator/blob/5b616ddfbe31c8f41ccc0412b56e4cf83a5695bf/docs/PUBLIC_WORK.md). The project controlled these GitHub-hosted runners. The result establishes reproducibility for this calculation only. Independent operation, private inputs and general AI inference need separate evidence.
+
+- [Work assignment](docs/mainnet/ASSIGNED_WORK.md) covers job commitments, worker leases and deterministic replay.
+- [Verification research](packages/jgc-node/docs/BACK-CHECKER-ARCHITECTURE.md) explores how hardware differences affect the checks a verifier can make.
+- [Local document search](src/lib/search.mjs) is an open-source example you can run without a peer or a model. It uses a simpler ranking method than the distributed experiment.
+
+## Try the local demo
 
 Use Node.js 22 or 24. The search tool has no package dependencies, API keys or accounts.
 
@@ -25,9 +35,7 @@ node scripts/search.mjs "deterministic" packages/jg-codegen/README.md
 - Choose up to 20 UTF-8 `.md` or `.txt` files totaling 1 MiB. Search uses exact words, so synonyms and partial words can miss.
 - The web tool processes your selection in memory. Clear files when finished. The terminal prints matching text to standard output and your shell may save commands. Use invented data in public reports.
 
-## Why reproducibility matters
-
-Junction Generator explores how to check work done on different machines. In a [recorded experiment](https://github.com/topnodrog/junctiongenerator/actions/runs/49243071258/attempts/1), Linux and Windows split 29 public guides across six topics. A fresh job recomputed all 174 scores. The [method and receipts](https://github.com/topnodrog/junctiongenerator/blob/5b616ddfbe31c8f41ccc0412b56e4cf83a5695bf/docs/PUBLIC_WORK.md) document an earlier ranking algorithm on project-controlled GitHub runners. That run establishes reproducibility for those inputs only.
+## Repository map
 
 | Component | Start here |
 | --- | --- |

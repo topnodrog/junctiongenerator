@@ -1,6 +1,6 @@
 # Project history and safety notes
 
-The [current website](../README.md) focuses on local document search. Earlier code explores distributed work, a test network, contracts and participant services. These systems are separate from the search tool.
+The [current website](../README.md) describes decentralized AI computing research and offers a local document search demo. Earlier code explores distributed work, a test network, contracts and participant services. These systems are separate from the search tool.
 
 ## Experimental network
 
