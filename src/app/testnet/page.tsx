@@ -1,33 +1,30 @@
-import type { Metadata } from "next";
 import Link from "next/link";
-import TestnetDashboard from "@/components/TestnetDashboard";
-import SectionBoundary from "@/components/SectionBoundary";
+import { source } from "@/lib/project";
 
-export const metadata: Metadata = {
-  title: "JGTC Public Testnet Explorer | Junction Generator",
-  description: "Live JGTC blocks, network health, participation records, epoch issuance, and valueless test-coin balances.",
+export const metadata = {
+  title: "Testnet research | Junction Generator",
+  description: "Status, limits and safety notes for Junction Generator’s experimental network and legacy contracts.",
+  alternates: { canonical: "/testnet" },
 };
 
-export default function TestnetPage() {
+export default function Testnet() {
   return (
-    <div className="jg-testnet-page">
-      <header className="jg-simple-nav">
-        <Link href="/" className="jg-brand" aria-label="Junction Generator home">
-          <span className="jg-mark" aria-hidden="true">JG</span>
-          <span><strong>JGTC Testnet</strong><small>JGC rules, valueless coins</small></span>
-        </Link>
-        <div><Link href="/">Project home</Link><Link href="/community">Community</Link><a href="https://github.com/topnodrog/junctiongenerator/tree/main/packages/jgc-node/docs/RUN-A-NODE.md">Run a node</a></div>
+    <main className="wrap reading">
+      <header className="intro">
+        <p className="eyebrow">Network research</p>
+        <h1>Testnet only.</h1>
+        <p className="lead">Junction Generator began as an experiment in verifying work across computers. The prototype uses a blockchain to record results. Its test units, JGTC, have no monetary value.</p>
       </header>
-      <main>
-        <section className="jg-testnet-hero">
-          <span className="jg-eyebrow">Zero-premine public pilot · real chain records</span>
-          <h1>The testnet is where participation becomes <span>evidence.</span></h1>
-          <p>Watch ten-minute blocks arrive, inspect network health, and see signed participant identities accumulate their share of JGTC created at each 144-block settlement.</p>
-          <div className="jg-actions"><Link href="/downloads" className="jg-button jg-button-primary">Download the testnet node</Link></div>
-        </section>
-        <SectionBoundary label="Testnet explorer"><TestnetDashboard /></SectionBoundary>
-      </main>
-      <footer className="jg-community-footer"><span>Junction Generator · JGTC public testnet</span><Link href="/">Back to the project</Link></footer>
-    </div>
+      <article className="prose">
+        <h2 id="replay">What ran</h2>
+        <p>In a <Link href="/review">document search experiment</Link>, two GitHub-hosted machines scored public files. A verifier replayed the work before recording it in one isolated test block. The original public pilot servers have retired.</p>
+        <h2>What remains open</h2>
+        <p>JGC mainnet has not launched. Launch work is paused. The project still needs independent review, sustained testing and signed evidence. There is no token sale or production reward program.</p>
+        <div className="links"><Link href="/review#readiness">Check the launch record →</Link><Link href="/whitepaper">Read the concept paper →</Link><Link href="/downloads">Software and release history →</Link></div>
+        <h2>Legacy contracts</h2>
+        <p>JGT on Base is a separate legacy token. Its original deployer wallet is compromised. Never use it. The faucet is inactive. Do not fund the old market, staking or dispenser contracts. Document search requires no wallet.</p>
+        <div className="links"><a href={source + "/SECURITY.md"}>Security policy ↗</a><a href={source + "/docs/JGT_FAUCET.md"}>Historical contract notes ↗</a></div>
+      </article>
+    </main>
   );
 }

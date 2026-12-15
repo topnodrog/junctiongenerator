@@ -2,7 +2,8 @@ name: Website and Worker
 
 on:
   push:
-    paths:
+    paths: &inputs
+      - "README.md"
       - "src/**"
       - "public/**"
       - "worker/**"
@@ -12,38 +13,37 @@ on:
       - "scripts/relayer/**"
       - "scripts/deploy/**"
       - "scripts/test/**"
+      - "scripts/search.mjs"
       - "tools/jgt-rescue/**"
       - "package.json"
       - "yarn.lock"
       - "next.config.ts"
       - "eslint.config.mjs"
       - "tsconfig.json"
-      - "postcss.config.mjs"
       - ".github/workflows/website-ci.yml"
   pull_request:
-    paths:
-      - "src/**"
-      - "public/**"
-      - "worker/**"
-      - "vercel.json"
-      - "scripts/vercel-function-budget.mjs"
-      - "contracts/JGTClaimDispenser.sol"
-      - "scripts/relayer/**"
-      - "scripts/deploy/**"
-      - "scripts/test/**"
-      - "tools/jgt-rescue/**"
-      - "package.json"
-      - "yarn.lock"
-      - "next.config.ts"
-      - "eslint.config.mjs"
-      - "tsconfig.json"
-      - "postcss.config.mjs"
-      - ".github/workflows/website-ci.yml"
+    paths: *inputs
 
 permissions:
   contents: read
 
 jobs:
+  search:
+    name: Search and source checks / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 22
+      - run: node --test scripts/test/search.test.mjs
+
   website:
     name: Website lint and build
     runs-on: ubuntu-latest
@@ -51,11 +51,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
-          node-version: 20
+          node-version: 22
       - run: corepack enable
-      - run: yarn install --frozen-lockfile
+      - run: yarn install --frozen-lockfile --ignore-scripts
       - run: yarn lint
       - run: yarn build
+      - run: yarn test:site --browser
 
   worker-api:
     name: Worker JavaScript syntax
@@ -64,7 +65,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
-          node-version: 20
+          node-version: 22
       - name: Enforce Vercel Hobby function budget
         run: node scripts/vercel-function-budget.mjs --max 0
       - name: Check Worker and migration scripts
@@ -88,7 +89,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
-          node-version: 20
+          node-version: 22
       - name: Install pinned Solidity compiler
         run: npm ci --prefix tools/jgt-rescue
       - name: Compile faucet

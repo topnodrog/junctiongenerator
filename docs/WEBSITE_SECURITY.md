@@ -1,3 +1,5 @@
+> **Scope of this archive.** The [current website](../README.md) runs document search in the browser. It has no newsletter, onboarding or inquiry forms. The older Worker remains separate. See [the local privacy check](../CONTRIBUTING.md#website-checks).
+
 > **Dated review (2026-09-26; reviewed 2026-11-03).** Repository review only.
 > The exact Worker CORS allowlist added in PR #66 is **in review and not
 > deployed**; see [`mainnet/NODE_SECURITY_REVIEW.md`](mainnet/NODE_SECURITY_REVIEW.md)

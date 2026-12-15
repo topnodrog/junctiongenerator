@@ -1,0 +1,61 @@
+{
+  "revision": "56be77b263dab9a5ffa0c043691bfadd8887019e",
+  "samples": [
+    {
+      "title": "Handling checksum errors",
+      "path": "packages/jgc-node/docs/STORAGE-RECOVERY.md",
+      "line": 33,
+      "end": 35,
+      "text": "A checksum failure or decode failure inside a complete record is not treated as a torn tail. Startup fails closed because silently discarding a complete record could hide tampering or disk corruption."
+    },
+    {
+      "title": "Recovering a failed write",
+      "path": "docs/mainnet/ASSIGNED_WORK.md",
+      "line": 28,
+      "end": 30,
+      "text": "A partial write, missing entry, unexpected file, corrupt checksum or wrong network causes a hard failure. Do not discard a broken entry and resume issuing claims automatically. Preserve it and recover from a verified backup."
+    },
+    {
+      "title": "Checking the event journal",
+      "path": "docs/mainnet/ASSIGNED_WORK.md",
+      "line": 21,
+      "end": 24,
+      "text": "Use a dedicated directory per network. Each accepted event is written with exclusive creation and fsynced before returning. Every operation replays and validates the checksum-linked journal. Competing writers cannot overwrite the same revision; a writer encountering a conflict must retry from current state."
+    },
+    {
+      "title": "Restoring from a backup",
+      "path": "packages/jgc-node/docs/STORAGE-RECOVERY.md",
+      "line": 75,
+      "end": 76,
+      "text": "periodically restore the copy to a separate path and start the same release against it to prove the backup is usable."
+    },
+    {
+      "title": "What a verifier needs",
+      "path": "packages/jgc-node/docs/BACK-CHECKER-ARCHITECTURE.md",
+      "line": 31,
+      "end": 33,
+      "text": "The verifier checks the proof against these public inputs. It does not need the miner's processor architecture, GPU model, operating system, or inference runtime."
+    },
+    {
+      "title": "Reviewing model output",
+      "path": "docs/LOCAL_MODEL_BENCHMARK.md",
+      "line": 92,
+      "end": 94,
+      "text": "The models may be used only for non-authoritative drafts or summaries made from sanitized, non-secret information. Every output must be checked against the repository and provider documentation."
+    },
+    {
+      "title": "Reproducing a build",
+      "path": "docs/mainnet/REVIEW_PACK.md",
+      "line": 19,
+      "end": 19,
+      "text": "A mismatch is a finding, not a failure."
+    },
+    {
+      "title": "Generating deterministic code",
+      "path": "packages/jg-codegen/README.md",
+      "line": 3,
+      "end": 3,
+      "text": "It accepts a typed contract schema, normalizes it, emits byte-for-byte deterministic Solidity, runs a small deterministic source scanner, and writes content hashes into a manifest."
+    }
+  ]
+}
