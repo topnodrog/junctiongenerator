@@ -47,6 +47,25 @@ socket.on("message", data => {
     }
 }
 function Test-Launch([string]$Phase, [bool]$Online, [int]$TimeoutSeconds) {
+    # A busy observer can miss a local poll. Retry only the read, within the original phase deadline.
+    function Read-ObserverSnapshot([string]$Path, [int]$Limit) {
+        $uri = $statusUrl -replace '/status$', "/$Path"
+        foreach ($attempt in 1, 2) {
+            $left = [int][Math]::Floor(($deadline - [DateTime]::UtcNow).TotalSeconds)
+            if ($left -lt 1) { throw "Timed out during $Phase" }
+            try {
+                $snapshot = Invoke-RestMethod -Uri $uri -TimeoutSec ([Math]::Min($Limit, $left)) -MaximumRedirection 0 -NoProxy
+            } catch {
+                if ($_.CategoryInfo.Category -ne 'OperationTimeout') { throw "$Phase local $Path request failed" }
+                if ($attempt -eq 2) { throw "$Phase local $Path timed out twice" }
+                Write-Host "$Phase local $Path timed out. Retrying once."
+                continue
+            }
+            if ([DateTime]::UtcNow -ge $deadline) { throw "Timed out during $Phase" }
+            if ($process.HasExited) { throw "Observer exited during $Phase" }
+            return $snapshot
+        }
+    }
     $expectedPeers = [int]$Online
     $outputFile = Join-Path $testRoot 'observer.log'
     $launch = @{
@@ -83,7 +102,7 @@ function Test-Launch([string]$Phase, [bool]$Online, [int]$TimeoutSeconds) {
                 }
             }
             if ($statusUrl) {
-                $status = Invoke-RestMethod -Uri $statusUrl -TimeoutSec 10 -MaximumRedirection 0
+                $status = Read-ObserverSnapshot 'status' 10
                 if ($status.network -ne 'jgtc-testnet-v2' -or $status.peerCount -gt $expectedPeers) { throw 'Unexpected network or peer count' }
                 if ($status.role -ne 'back-checker' -or $status.participating -ne $false -or $status.producer.enabled -ne $false -or $null -ne $status.address) { throw 'Unexpected observer role' }
                 $bucket = [Math]::Floor($status.height / 500)
@@ -95,7 +114,7 @@ function Test-Launch([string]$Phase, [bool]$Online, [int]$TimeoutSeconds) {
                 if ($status.peerCount -gt 0) { $connected = $true }
                 if ($Online -and !$connected -and $status.height -eq 0 -and $status.uptimeSec -ge 120) { break }
                 if ($status.height -ge $Height -and $status.peerCount -eq $expectedPeers) {
-                    $explorer = Invoke-RestMethod -Uri ($statusUrl -replace '/status$', '/explorer') -TimeoutSec 15 -MaximumRedirection 0
+                    $explorer = Read-ObserverSnapshot 'explorer' 15
                     if ($explorer.peerCount -ne $expectedPeers -or $explorer.issuance.supplyConserved -ne $true) { throw 'Peer or supply check failed' }
                     if (-not ($explorer.recentBlocks | Where-Object { $_.height -eq $Height -and $_.hash -eq $BlockHash })) { throw 'Checkpoint mismatch' }
                     if (Select-String -Quiet -LiteralPath (Join-Path $testRoot 'observer-errors.log') -Pattern 'Peer guard rejected') { throw 'Peer guard rejected the coordinated seed' }
