@@ -17,6 +17,35 @@ $previousAppData = $env:LOCALAPPDATA
 $seed = $env:JGTC_TEST_SEED
 $settings = @(Get-ChildItem Env:JGC_*)
 $null = New-Item -ItemType Directory -Path $testRoot
+function Write-SeedDiagnostic {
+    # The packaged reconnect loop suppresses dial errors. Probe only after a
+    # failed online phase. Never echo the URL, peer data or error message.
+    Push-Location -LiteralPath (Join-Path $app 'runtime')
+    try {
+        $env:JGTC_TEST_SEED = $seed
+        @'
+import WebSocket from "ws";
+import { decodePeerMessage } from "./dist/network/wire.js";
+import { TESTNET_NETWORK as net, TESTNET_GENESIS_HASH as genesis } from "./dist/config/networks.js";
+const socket = new WebSocket(process.env.JGTC_TEST_SEED, { handshakeTimeout: 12000, maxPayload: 8388608 });
+function finish(result) { console.log("Separate seed check: " + result); process.exit(0); }
+setTimeout(() => finish("no greeting"), 15000);
+socket.on("unexpected-response", (_, res) => finish("HTTP " + Number(res.statusCode)));
+socket.on("error", e => finish(/^(E[A-Z0-9_]+|CERT_[A-Z_]+|UNABLE_TO_[A-Z_]+)$/.test(e.code) ? e.code : "connection failed"));
+socket.on("close", code => finish("closed " + Number(code)));
+socket.on("message", data => {
+  const msg = decodePeerMessage(data, net.networkMagic), p = msg?.payload;
+  if (msg?.type !== "VERSION" || p?.chainId !== net.chainId || p.genesisHash !== genesis
+      || p.proofMode !== net.proofMode || p.consensusVersion !== net.consensusVersion
+      || !Number.isSafeInteger(p.startHeight)) finish("unexpected network greeting");
+  finish("testnet greeting at height " + p.startHeight);
+});
+'@ | .\node.exe --input-type=module 2>$null
+    } finally {
+        Remove-Item Env:JGTC_TEST_SEED
+        Pop-Location
+    }
+}
 function Test-Launch([string]$Phase, [bool]$Online, [int]$TimeoutSeconds) {
     $expectedPeers = [int]$Online
     $outputFile = Join-Path $testRoot 'observer.log'
@@ -38,6 +67,9 @@ function Test-Launch([string]$Phase, [bool]$Online, [int]$TimeoutSeconds) {
         $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
         $statusUrl = $null
         $lastBucket = -1
+        $lastPeers = -1
+        $connected = $false
+        $status = $null
         while ([DateTime]::UtcNow -lt $deadline) {
             if ($process.HasExited) { throw "Observer exited during $Phase" }
             if (-not $statusUrl) {
@@ -55,10 +87,13 @@ function Test-Launch([string]$Phase, [bool]$Online, [int]$TimeoutSeconds) {
                 if ($status.network -ne 'jgtc-testnet-v2' -or $status.peerCount -gt $expectedPeers) { throw 'Unexpected network or peer count' }
                 if ($status.role -ne 'back-checker' -or $status.participating -ne $false -or $status.producer.enabled -ne $false -or $null -ne $status.address) { throw 'Unexpected observer role' }
                 $bucket = [Math]::Floor($status.height / 500)
-                if ($bucket -ne $lastBucket) {
-                    Write-Output "$Phase reached height $($status.height)"
+                if ($bucket -ne $lastBucket -or $lastPeers -ne $status.peerCount) {
+                    Write-Output "$Phase reached height $($status.height) with $($status.peerCount) peer(s)"
                     $lastBucket = $bucket
+                    $lastPeers = $status.peerCount
                 }
+                if ($status.peerCount -gt 0) { $connected = $true }
+                if ($Online -and !$connected -and $status.height -eq 0 -and $status.uptimeSec -ge 120) { break }
                 if ($status.height -ge $Height -and $status.peerCount -eq $expectedPeers) {
                     $explorer = Invoke-RestMethod -Uri ($statusUrl -replace '/status$', '/explorer') -TimeoutSec 15 -MaximumRedirection 0
                     if ($explorer.peerCount -ne $expectedPeers -or $explorer.issuance.supplyConserved -ne $true) { throw 'Peer or supply check failed' }
@@ -70,6 +105,15 @@ function Test-Launch([string]$Phase, [bool]$Online, [int]$TimeoutSeconds) {
             }
             Start-Sleep -Seconds 2
         }
+        if ($status) {
+            Write-Output "$Phase stopped at height $($status.height) after $($status.uptimeSec)s. Peer observed: $connected"
+            foreach ($reason in 'Peer guard rejected','incompatible network identity','block sync timed out','REJECTED:') {
+                if (Select-String -LiteralPath $launch.RedirectStandardError -Pattern $reason -SimpleMatch -Quiet) {
+                    Write-Output "Observer warning matched $reason"
+                }
+            }
+        }
+        if ($Online) { Write-SeedDiagnostic }
         throw "Timed out during $Phase"
     } finally {
         if (-not $process.HasExited) {
