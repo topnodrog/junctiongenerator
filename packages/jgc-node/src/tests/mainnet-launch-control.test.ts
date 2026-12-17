@@ -18,6 +18,7 @@ import {
   type SignedEnvelope,
   type TrustedKey,
 } from "../config/mainnet-launch-control.js";
+import { getCumulativeSupply } from "../consensus/emission.js";
 import { suiteDigest } from "../config/gate-ci.js";
 import { MAINNET_GATE_KEYS, MAINNET_READINESS, type MainnetGateKey } from "../config/mainnet-readiness.js";
 import { MAINNET_NETWORK, networkGenesisHash } from "../config/networks.js";
@@ -141,6 +142,25 @@ function soakFixture() {
   };
 }
 
+const hostA = key("host-a", "release-signer");
+const hostB = key("host-b", "release-signer");
+
+function soakArtifacts() {
+  const s = soakFixture();
+  const summary = JSON.stringify(s);
+  const inventory = JSON.stringify([hostA.publicKeyPem, hostB.publicKeyPem]);
+  const drills = "test-only restore and failure drills";
+  const payload = {
+    kind: "jgc-soak-host/v1", summarySha256: hash(summary), inventorySha256: hash(inventory),
+    drillsSha256: hash(drills), accelerated: { height: s.acceleratedBlocks, hash: hash("accelerated") },
+    checkpoints: s.checkpoints.map(({ at, height, hash }, index) => ({
+      at, height, hash, elapsedMs: index * 86400000, utxoAtoms: String(getCumulativeSupply(height + 1)), pendingAtoms: "0",
+    })),
+  };
+  const logs = [hostA, hostB].map(host => signedRecord(payload, [{ ...host, keyId: host.fingerprint }]));
+  return { "soak-evidence": summary, inventory, "soak-log": JSON.stringify(logs), "restore-drill-evidence": drills };
+}
+
 function rebuildFixture(manifestChange = {}, bomChange = {}, rebuildChange = {}): Record<string, string> {
   const file = { path: "dist/node.js", sha256: hash("test-only node") };
   const manifest = JSON.stringify({
@@ -170,13 +190,14 @@ function rebuildFixture(manifestChange = {}, bomChange = {}, rebuildChange = {})
 function evidenceRecord(gate: MainnetGateKey): SignedEnvelope<GateEvidencePayload> {
   const requirement = GATE_EVIDENCE_REQUIREMENTS[gate];
   const rebuild = gate === "reproducibleArtifacts" ? rebuildFixture() : undefined;
+  const soak: Record<string, string> = gate === "soloSoak" ? soakArtifacts() : {};
   const signers = gate === "proofSystem" || rebuild ? [reviewer, secondReviewer]
     : requirement.requiresIndependentReview ? [reviewer, releaseA] : [releaseA, releaseB];
   mkdirSync(join(evidenceRoot, gate), { recursive: true });
   const artifacts = requirement.requiredArtifacts.map(kind => {
     const path = gate + "/" + kind;
     const body = rebuild ? rebuild[kind] : kind === "proof-registry" ? JSON.stringify(proofRegistry())
-      : kind === "soak-evidence" ? JSON.stringify(soakFixture()) : path;
+      : soak[kind] ?? path;
     writeFileSync(join(evidenceRoot, path), body);
     return { kind, path, sha256: hash(body) };
   });
@@ -534,6 +555,52 @@ describe("gate closure and signed launch control", () => {
     }
   });
 
+  it("requires matching, private observations signed by distinct run keys and bound to the actual files", async () => {
+    const { payload } = evidenceRecord("soloSoak");
+    const files = soakArtifacts();
+    const [first, second] = JSON.parse(files["soak-log"]);
+    const original = second.payload;
+    const check = async (logs: unknown[], changes = {}) => {
+      const data: Record<string, string> = { ...files, "soak-log": JSON.stringify(logs), ...changes };
+      const artifacts = payload.artifacts.map(a => {
+        if (!data[a.kind]) return a;
+        writeFileSync(join(evidenceRoot, a.path), data[a.kind]);
+        return { ...a, sha256: hash(data[a.kind]) };
+      });
+      const record = signedRecord({ ...payload, artifacts });
+      return (await evaluateGateLedger(ledger([record]), evaluateLaunchPolicy(policy), COMMIT, context))
+        .gates.soloSoak.evidenceSatisfied;
+    };
+    const signed = (changes: object) => signedRecord({ ...original, ...changes }, [{ ...hostB, keyId: hostB.fingerprint }]);
+    expect(await check([first, second])).toBe(true);
+    const reservedKey = { keyId: "reserved", role: hostA.role, organization: "test-project",
+      publicKeyPem: hostA.publicKeyPem, fingerprint: hostA.fingerprint };
+    const reserved = evaluateLaunchPolicy({ ...policy, trustedKeys: [...policy.trustedKeys, reservedKey] });
+    expect(reserved.valid).toBe(true);
+    const sameKey = await evaluateGateLedger(ledger([signedRecord(payload)]), reserved, COMMIT, context);
+    expect(sameKey.gates.soloSoak.evidenceSatisfied).toBe(false);
+    expect(await check([first])).toBe(false);
+    expect(await check([first, first])).toBe(false);
+    expect(await check([first, { ...second, signatures: [{ ...first.signatures[0], keyId: hostB.fingerprint }] }])).toBe(false);
+    expect(await check([first, second], { inventory: JSON.stringify([hostA.publicKeyPem, hostA.publicKeyPem]) })).toBe(false);
+    expect(await check([first, second], { "restore-drill-evidence": "unrelated" })).toBe(false);
+    // Individually valid 72-hour logs from different weeks cannot establish a joint run.
+    const earlier = original.checkpoints.map((row: { at: string }) => ({
+      ...row, at: new Date(Date.parse(row.at) - 7 * 86400000).toISOString(),
+    }));
+    expect(await check([first, signed({ checkpoints: earlier })])).toBe(false);
+    for (const change of [{ summarySha256: SHA }, { hostname: "private" }, { accelerated: null }, { checkpoints: [] },
+      { accelerated: { ...original.accelerated, hash: SHA } }, { accelerated: { ...original.accelerated, height: 99999 } }]) {
+      expect(await check([first, signed(change)])).toBe(false);
+    }
+    for (const change of [{ at: original.checkpoints[1].at }, { elapsedMs: 1 }, { utxoAtoms: "0" }, { pendingAtoms: "1" },
+      { height: 7 }, { hash: SHA }, { endpoint: "private" }]) {
+      const checkpoints = structuredClone(original.checkpoints);
+      Object.assign(checkpoints[3], change);
+      expect(await check([first, signed({ checkpoints })])).toBe(false);
+    }
+  });
+
   it("requires three policy keys and separates the release signer and reviewers", async () => {
     const tooFew = { ...policy, trustedKeys: [policy.trustedKeys[0], policy.trustedKeys[2]] };
     expect(evaluateLaunchPolicy(tooFew).valid).toBe(false);
@@ -541,6 +608,9 @@ describe("gate closure and signed launch control", () => {
     const sameOrg = { ...policy, trustedKeys: policy.trustedKeys.map((k, i) =>
       i === 2 ? { ...k, organization: "Test-Project " } : k) };
     expect((await evaluateLaunchRequest({ ...request, policy: sameOrg })).reasons.join()).toContain("signing organization");
+    const absentIssuer = { ...policy, trustedKeys: policy.trustedKeys.map((k, i) =>
+      i === 1 ? { ...k, organization: reviewer.keyId } : k) };
+    expect(evaluateLaunchPolicy(absentIssuer).valid).toBe(false);
     const launchRecord = signedRecord(request.launchRecord.payload, [reviewer, secondReviewer]);
     expect((await evaluateLaunchRequest({ ...request, launchRecord })).reasons.join()).toContain("release signer");
     for (const record of request.ledger.records) {

@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
 import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync } from "node:fs";
 import { join } from "node:path";
-import { BLOCKS_PER_EPOCH } from "../consensus/emission.js";
+import { validSoak } from "./release-soak.js";
 import { evaluateProofRegistryManifest, type ProofRegistryManifest } from "../crypto/proof-registry.js";
 import { MAINNET_NETWORK, networkGenesisHash } from "./networks.js";
-import type { GateArtifact, GateEvidencePayload } from "./mainnet-launch-control.js";
+import type { GateArtifact, GateEvidencePayload, PolicyEvaluation } from "./mainnet-launch-control.js";
 
 export interface GateEvidenceContext {
   readonly evidenceRoot?: string;
@@ -26,7 +26,7 @@ function verifyFile(root: string, artifact: GateArtifact): unknown {
     if (lstatSync(path).isSymbolicLink()) throw Error();
   }
   const before = lstatSync(path, { bigint: true });
-  const json = ["proof-registry", "soak-evidence", "release-manifest", "sbom", "independent-rebuild-attestation"].includes(artifact.kind);
+  const json = ["proof-registry", "soak-evidence", "soak-log", "inventory", "release-manifest", "sbom", "independent-rebuild-attestation"].includes(artifact.kind);
   if (!before.isFile() || before.size === 0n || (json && before.size > 2_097_152n)) throw Error();
   const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
@@ -52,33 +52,6 @@ function verifyFile(root: string, artifact: GateArtifact): unknown {
   } finally {
     closeSync(fd);
   }
-}
-
-// Sanity checks on signed observations. Operators must still inspect the logs,
-// verify distinct hosts and reproduce the drills before signing the report.
-function validSoak(value: unknown, commit: string): boolean {
-  const s = value as Record<string, unknown> | null;
-  const minimum = 72 * 60 * 60 * 1000;
-  const atLeast = (n: unknown, min: number) => typeof n === "number" && Number.isSafeInteger(n) && n >= min;
-  if (s?.kind !== "jgc-release-soak/v1" || s.releaseCommit !== commit || s.headerClock !== "wall"
-      || s.genesisHash !== networkGenesisHash(MAINNET_NETWORK) || s.proofMode !== MAINNET_NETWORK.proofMode
-      || !atLeast(s.acceleratedHosts, 2) || !atLeast(s.acceleratedBlocks, 100000)
-      || !atLeast(s.elapsedMs, minimum) || !Array.isArray(s.checkpoints) || s.checkpoints.length < 4) return false;
-  let height = -1;
-  let time = 0;
-  const tips = new Set<string>();
-  for (const point of s.checkpoints) {
-    const at = typeof point?.at === "string" && point.at.endsWith("Z") ? Date.parse(point.at) : NaN;
-    if (!Number.isFinite(at) || at <= time || at > Date.now() || !atLeast(point.hosts, 2)
-        || !atLeast(point.height, 0) || point.height % BLOCKS_PER_EPOCH !== BLOCKS_PER_EPOCH - 1
-        || (height >= 0 && point.height !== height + BLOCKS_PER_EPOCH)
-        || typeof point.hash !== "string" || !/^(?!0{64})[0-9a-f]{64}$/.test(point.hash) || tips.has(point.hash)
-        || point.supplyConserved !== true) return false;
-    time = at;
-    height = point.height;
-    tips.add(point.hash);
-  }
-  return time - Date.parse(s.checkpoints[0].at) >= minimum;
 }
 
 // Two independent signers bind their rebuilds to the actual archive, V2 file
@@ -131,7 +104,7 @@ function validRebuild(
 }
 
 /** Only called after validating signatures and the exact artifact kinds. */
-export function verifyGateFiles(payload: GateEvidencePayload, context: GateEvidenceContext): string[] {
+export function verifyGateFiles(payload: GateEvidencePayload, context: GateEvidenceContext, policy: PolicyEvaluation): string[] {
   if (!context.evidenceRoot) return ["evidence archive is missing"];
   let root: string;
   try { root = realpathSync(context.evidenceRoot); }
@@ -142,15 +115,15 @@ export function verifyGateFiles(payload: GateEvidencePayload, context: GateEvide
     try {
       const parsed = verifyFile(root, artifact);
       if (parsed !== undefined) files.set(artifact.kind, parsed);
-      if (artifact.kind === "soak-evidence" && !validSoak(parsed, payload.releaseCommit)) {
-        return ["release soak needs multi-host acceleration and 72 measured hours spanning three settlement cycles"];
-      }
       digests.set(artifact.kind, artifact.sha256);
     } catch {
       return [artifact.kind + " is missing, unsafe, empty, changed or has the wrong SHA-256"];
     }
   }
   if (new Set(digests.values()).size !== digests.size) return ["distinct artifact kinds reuse the same bytes"];
+  if (payload.gate === "soloSoak" && !validSoak(payload.releaseCommit, files, digests, policy)) {
+    return ["release soak needs matching signed host logs for acceleration and 72 measured hours spanning three settlement cycles"];
+  }
   const review = payload.externalReview;
   if (review && review.reportSha256 !== (digests.get("external-crypto-review")
       ?? digests.get("external-review-reports") ?? digests.get("external-review")

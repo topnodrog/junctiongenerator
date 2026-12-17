@@ -57,7 +57,7 @@ Add a PR containing **only** the public key and metadata (never the private key)
 }
 ```
 
-The [launch plan](LAUNCH_PLAN.md) requires at least three distinct Ed25519 keys across at least two named organizations. Include a release signer and an independent reviewer. A key ID must match `^[a-z0-9][a-z0-9._-]{2,63}$`. Keep the threshold within the number of trusted keys. The verifier checks key type, unique fingerprints and organization labels. Verify real identities, authority and independence out of band. Reviewers must be independent of the owner, authors and other signing organizations.
+The [launch plan](LAUNCH_PLAN.md) requires at least three distinct Ed25519 keys across at least two named organizations. Include a release signer and an independent reviewer. A key ID must match `^[a-z0-9][a-z0-9._-]{2,63}$`. Keep the threshold within the number of trusted keys. The verifier checks key type, unique fingerprints and organization labels. Verify real identities, authority and independence out of band. Reviewers must be independent of the owner, authors and other signing organizations. A reviewer may not share an organization with any trusted release signer, even one who sits out a particular vote.
 
 ## 4. Close one gate
 
@@ -135,6 +135,22 @@ The next signer adds a signature with `--append true` over the identical canonic
 For `soloSoak`, include a redacted immutable log, inventory, restore and failure drill evidence, an independent report and a structured `soak-evidence` summary. Bind the summary to `kind: "jgc-release-soak/v1"`, the release commit, compiled genesis hash and strict proof mode. Record `headerClock: "wall"`, `acceleratedHosts`, `acceleratedBlocks` and the real-cadence monotonic `elapsedMs`. Acceleration needs at least two hosts and 100,000 blocks.
 
 The `checkpoints` array records increasing settlement boundaries over at least 72 measured hours and three cycles. Each entry contains an observed UTC `at`, `height`, agreed tip `hash`, number of agreeing `hosts` (at least two) and `supplyConserved`. Operators independently check host separation, log continuity, restart, restore, seed loss and reorg recovery before signing. Keep machine identities private. Neither a local simulation nor a synthetic header clock qualifies.
+
+Keep the operator contact list, endpoints and full logs offline. The signed gate record needs four redacted files plus the independent report. Use the field names below and UTC timestamps in `YYYY-MM-DDTHH:mm:ss.sssZ` form. Extra fields in the structured records fail verification.
+
+1. Save the existing `soak-evidence` summary above. At each settlement use the latest observation time among the reporting hosts. Set `elapsedMs` to the shortest measured interval across those hosts. The same group of at least two hosts must share 72 hours from the last host to start through the first host to finish. All hosts must observe each settlement before any observes the next one.
+2. Give each host a fresh offline Ed25519 key for this exercise only. Save `inventory` as a JSON array of its public SPKI PEM strings, one per host. Use independent random keys without machine names, wallet addresses or identifying labels. Reviewers privately check that each corresponds to a different machine.
+3. Save redacted restart, seed-loss, restore and reorganization evidence as `restore-drill-evidence`. Reviewers inspect the actual drills and logs. A digest only binds the reviewed file.
+4. Each host signs its own payload below with `npm run sign:envelope` as in §4.3. Use the public key fingerprint from §3 as `--key-id`. Save the envelopes in inventory order in the JSON array `soak-log`. Each envelope contains one signature. Host keys have no launch authority.
+
+| Host payload field | Required value |
+| --- | --- |
+| `kind` | `jgc-soak-host/v1` |
+| `summarySha256`, `inventorySha256`, `drillsSha256` | SHA-256 of the exact files from steps 1 to 3 |
+| `accelerated` | Agreed final `{height, hash}` from genesis, or `null` for a host that only observed the real-cadence run |
+| `checkpoints` | One observation per settlement, or `[]` for an acceleration-only host |
+
+Each observation records `at`, monotonic `elapsedMs` since the first observation (zero at the start), `height`, `hash`, `utxoAtoms` and `pendingAtoms`. Supply amounts are nonnegative decimal strings in the smallest unit. Their sum must match issuance through that height. At least two different keys must attest to the same accelerated tip. The real-cadence observers must each measure 72 hours or more on both clocks. Keys prove separate signatures. Verifying the hardware, time sources and operational independence still requires outside review.
 
 ### 4.5 Check independent rebuilds
 

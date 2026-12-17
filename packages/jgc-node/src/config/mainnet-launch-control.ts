@@ -1,4 +1,5 @@
-import { createHash, createPrivateKey, createPublicKey, sign, verify } from "node:crypto";
+import { createPrivateKey, createPublicKey, sign, verify } from "node:crypto";
+import { canonicalJson, keyFingerprint, sha256Canonical } from "../crypto/signed-json.js";
 import { verifyGateFiles, type GateEvidenceContext } from "./gate-artifacts.js";
 import { CI_ATTEMPT, rebuildDigest, releaseSuites, successfulAttempt, suiteDigest, type VerifiedAttempt } from "./gate-ci.js";
 import {
@@ -205,37 +206,7 @@ for (const requirement of Object.values(GATE_EVIDENCE_REQUIREMENTS)) {
 
 // ── Canonical signing ────────────────────────────────────────────────────────
 
-export function canonicalJson(value: unknown): string {
-  if (value === null) return "null";
-  if (typeof value === "string" || typeof value === "boolean") return JSON.stringify(value);
-  if (typeof value === "number") {
-    if (!Number.isFinite(value)) throw new Error("non-finite number cannot be signed");
-    return JSON.stringify(value);
-  }
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
-  if (typeof value === "object") {
-    const record = value as Record<string, unknown>;
-    return `{${Object.keys(record).sort().map((key) => {
-      if (record[key] === undefined) throw new Error(`undefined field ${key} cannot be signed`);
-      return `${JSON.stringify(key)}:${canonicalJson(record[key])}`;
-    }).join(",")}}`;
-  }
-  throw new Error("unsupported value cannot be signed");
-}
-
-export function sha256Canonical(value: unknown): string {
-  return createHash("sha256").update(canonicalJson(value), "utf8").digest("hex");
-}
-
-export function keyFingerprint(publicKeyPem: string): string {
-  if (!/^-----BEGIN PUBLIC KEY-----\r?\n[A-Za-z0-9+/=]{60}\r?\n-----END PUBLIC KEY-----\s*$/.test(publicKeyPem)) {
-    throw new Error("expected a public Ed25519 SPKI PEM");
-  }
-  const key = createPublicKey(publicKeyPem);
-  if (key.asymmetricKeyType !== "ed25519") throw new Error("expected an Ed25519 public key");
-  const der = key.export({ type: "spki", format: "der" });
-  return createHash("sha256").update(der).digest("hex");
-}
+export { canonicalJson, keyFingerprint, sha256Canonical };
 
 export function signPayload<T>(payload: T, privateKeyPem: string, keyId: string): EnvelopeSignature {
   const key = createPrivateKey(privateKeyPem);
@@ -301,12 +272,17 @@ export function evaluateLaunchPolicy(policy: unknown): PolicyEvaluation {
       }
     }
     if (fingerprints.size < 3) reasons.push("launch policy needs at least three distinct public keys");
-    const organizations = new Set([...keyById.values()].map(key =>
-      typeof key.organization === "string" ? key.organization.trim().toLowerCase() : ""));
+    const organization = (key: TrustedKey) => typeof key.organization === "string" ? key.organization.trim().toLowerCase() : "";
+    const keys = [...keyById.values()];
+    const organizations = new Set(keys.map(organization));
+    const issuers = new Set(keys.filter(key => key.role === "release-signer").map(organization));
+    if (keys.some(key => key.role === "independent-reviewer" && issuers.has(organization(key)))) {
+      reasons.push("independent reviewers cannot belong to a release signing organization");
+    }
     if (organizations.has("") || organizations.size < 2) reasons.push("at least two verified organizations must be named");
-    if (![...keyById.values()].some(key => key.role === "release-signer")) reasons.push("launch policy has no release signer");
+    if (!issuers.size) reasons.push("launch policy has no release signer");
     if (p.trustedKeys.length < (p.threshold as number)) reasons.push("threshold exceeds the number of trusted keys");
-    const reviewerCount = [...keyById.values()].filter((key) => key.role === "independent-reviewer").length;
+    const reviewerCount = keys.filter((key) => key.role === "independent-reviewer").length;
     if (!reviewerCount) {
       reasons.push("launch policy has no independent reviewer key");
     } else if (reviewerCount < (p.minIndependentReviewers as number)) {
@@ -546,7 +522,7 @@ export async function evaluateGateLedger(
       } else if (p.externalReview !== undefined) {
         gateReasons.push("unexpected external review without a required report file");
       }
-      if (!gateReasons.length) gateReasons.push(...verifyGateFiles(p, context));
+      if (!gateReasons.length) gateReasons.push(...verifyGateFiles(p, context, policyEval));
       if (!gateReasons.length) {
         if (!runs.has(p.ciRun)) runs.set(p.ciRun, await successfulAttempt(p.ciRun, p.releaseCommit));
         const workflow = runs.get(p.ciRun);

@@ -20,6 +20,8 @@ on:
       - "packages/jgc-node/scripts/proof-registry-check.mjs"
       - "packages/jgc-node/src/config/gate-artifacts.ts"
       - "packages/jgc-node/src/config/gate-ci.ts"
+      - "packages/jgc-node/src/config/release-soak.ts"
+      - "packages/jgc-node/src/crypto/signed-json.ts"
       - "packages/jgc-node/src/config/mainnet-readiness.ts"
       - "packages/jgc-node/src/config/mainnet-launch-control.ts"
       - "packages/jgc-node/src/crypto/proof-registry.ts"
