@@ -2,7 +2,6 @@ import { hashBlockHeader } from "../consensus/block.js";
 import { COINBASE_MATURITY } from "../consensus/utxo.js";
 import {
   BLOCKS_PER_EPOCH,
-  decodeDifficultyBits,
   getCumulativeSupply,
 } from "../consensus/emission.js";
 import { TESTNET_NETWORK } from "../config/networks.js";
@@ -10,66 +9,22 @@ import { quantumScriptPubKeyFromAddress } from "../crypto/pq.js";
 import { formatJGC } from "../wallet/wallet.js";
 import type { DesignatedBlockProducer } from "./designated-producer.js";
 import type { JGCNode } from "./node.js";
+import type { ExplorerSummary } from "./explorer-summary.js";
 
 const MAX_RECENT_BLOCKS = 12;
 
-export interface ExplorerBlock {
-  height: number;
-  hash: string;
-  previousHash: string;
-  timestamp: number;
-  transactionCount: number;
-  contributionCount: number;
-  totalParticipationWeight: number;
-  participants: string[];
-  computeRoot: string;
-  epochRoot: string;
-}
-
-export interface ExplorerParticipant {
-  address: string;
-  participationWeight: number;
-  sharePercent: number;
-  projectedJGTC: string;
-}
-
-export interface ExplorerSnapshot {
-  capturedAt: string;
-  network: string;
-  proofMode: string;
-  currencySymbol: "JGTC";
-  targetBlockIntervalSec: number;
-  genesisHash: string;
-  height: number;
-  tipHash: string;
-  peerCount: number;
+// The retired, private recorder still reads old snapshots for local comparison.
+export type ExplorerBlock = ExplorerSummary["recentBlocks"][number] & { participants: string[] };
+export type ExplorerSnapshot = Omit<ExplorerSummary, "epoch" | "recentBlocks"> & {
+  producer: ReturnType<DesignatedBlockProducer["getStatus"]>;
   mempoolSize: number;
   pendingContributions: number;
   targetParticipationWeight: number;
-  health: "healthy" | "waiting" | "degraded";
-  producer: ReturnType<DesignatedBlockProducer["getStatus"]>;
-  epoch: {
-    index: number;
-    blockIndex: number;
-    totalParticipationWeight: number;
-    pendingRewardPoolJGTC: string;
-    blocksRemaining: number;
-    nextSettlementHeight: number;
-    participants: ExplorerParticipant[];
-  };
-  issuance: {
-    preminedJGTC: "0";
-    genesisSpendableSupplyJGTC: "0";
-    settlementIntervalBlocks: number;
-    settlementsCompleted: number;
-    utxoSupplyJGTC: string;
-    pendingEmissionJGTC: string;
-    accountedSupplyJGTC: string;
-    expectedSupplyJGTC: string;
-    supplyConserved: boolean;
+  epoch: Omit<ExplorerSummary["epoch"], "participantCount" | "recordedParticipationWeight"> & {
+    participants: { address: string; participationWeight: number; sharePercent: number; projectedJGTC: string }[];
   };
   recentBlocks: ExplorerBlock[];
-}
+};
 
 export interface AddressBalance {
   address: string;
@@ -112,26 +67,20 @@ export function addressBalance(node: JGCNode, address: string): AddressBalance {
 export function explorerSnapshot(
   node: JGCNode,
   producer: DesignatedBlockProducer,
-): ExplorerSnapshot {
+): ExplorerSummary {
   const chain = node.getChainInfo();
   const producerStatus = producer.getStatus();
   const epoch = node.getEpochState();
   const total = epoch.totalEpochTFLOPS;
   const pool = epoch.pendingRewardPool;
-  const utxoSupply = [...node.getUTXOSet().entries()]
-    .reduce((sum, { entry }) => sum + entry.value, 0n);
+  let utxoSupply = 0n;
+  for (const { entry } of node.getUTXOSet().entries()) utxoSupply += entry.value;
   const accountedSupply = utxoSupply + pool;
   const expectedSupply = getCumulativeSupply(chain.tipHeight + 1);
-  const participants = [...epoch.minerContributions.entries()]
-    .map(([address, weight]) => ({
-      address,
-      participationWeight: weight,
-      sharePercent: total === 0 ? 0 : (weight / total) * 100,
-      projectedJGTC: total === 0 ? "0" : formatJGC((pool * BigInt(weight)) / BigInt(total)),
-    }))
-    .sort((a, b) => b.participationWeight - a.participationWeight || a.address.localeCompare(b.address));
+  let recordedParticipationWeight = 0;
+  for (const weight of epoch.minerContributions.values()) recordedParticipationWeight += weight;
 
-  const recentBlocks: ExplorerBlock[] = [];
+  const recentBlocks: ExplorerSummary["recentBlocks"] = [];
   const firstHeight = Math.max(0, chain.tipHeight - MAX_RECENT_BLOCKS + 1);
   for (let height = chain.tipHeight; height >= firstHeight; height--) {
     const block = node.getBlockAtHeight(height);
@@ -147,7 +96,6 @@ export function explorerSnapshot(
         (sum, contribution) => sum + contribution.proof.tflopsWeight,
         0,
       ),
-      participants: block.computeProofs.map((contribution) => contribution.minerAddress),
       computeRoot: block.header.computeRoot,
       epochRoot: block.header.epochRoot,
     });
@@ -169,11 +117,7 @@ export function explorerSnapshot(
     height: chain.tipHeight,
     tipHash: chain.tipHash,
     peerCount: chain.peerCount,
-    mempoolSize: chain.mempoolSize,
-    pendingContributions: chain.pendingProofs,
-    targetParticipationWeight: Math.ceil(decodeDifficultyBits(node.getCurrentDifficultyBits())),
     health,
-    producer: producerStatus,
     epoch: {
       index: Math.floor(epoch.epochStartHeight / BLOCKS_PER_EPOCH),
       blockIndex: epoch.epochBlockIndex,
@@ -181,7 +125,8 @@ export function explorerSnapshot(
       pendingRewardPoolJGTC: formatJGC(pool),
       blocksRemaining: BLOCKS_PER_EPOCH - epoch.epochBlockIndex,
       nextSettlementHeight: chain.tipHeight + (BLOCKS_PER_EPOCH - epoch.epochBlockIndex),
-      participants,
+      participantCount: epoch.minerContributions.size,
+      recordedParticipationWeight,
     },
     issuance: {
       preminedJGTC: "0",

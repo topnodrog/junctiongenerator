@@ -1,6 +1,9 @@
+import type { ExplorerSummary } from "../network/explorer-summary.js";
+export { explorerSummary as parseExplorerEvidence } from "../network/explorer-summary.js";
 import type { ExplorerSnapshot } from "../network/public-testnet-api.js";
 import { parseJGC } from "../wallet/wallet.js";
 import { TESTNET_GENESIS_HASH, TESTNET_NETWORK } from "../config/networks.js";
+import { BLOCKS_PER_EPOCH, getCumulativeSupply } from "../consensus/emission.js";
 
 export type SoakEvidenceSeverity = "pass" | "warn" | "fail";
 
@@ -25,83 +28,9 @@ export interface SoakEvidenceReport {
 }
 
 const EXPECTED_NETWORK = TESTNET_NETWORK.chainId;
-const EXPECTED_PROOF_MODE = "simnet-receipts-v1";
+const EXPECTED_PROOF_MODE = TESTNET_NETWORK.proofMode;
 const EXPECTED_GENESIS = TESTNET_GENESIS_HASH;
-const EXPECTED_BLOCK_INTERVAL_SEC = 600;
-const EXPECTED_SETTLEMENT_INTERVAL = 144;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function requireString(record: Record<string, unknown>, key: string): string {
-  const value = record[key];
-  if (typeof value !== "string") throw new Error(`explorer.${key} must be a string`);
-  return value;
-}
-
-function requireInteger(record: Record<string, unknown>, key: string): number {
-  const value = record[key];
-  if (!Number.isInteger(value) || Number(value) < 0) {
-    throw new Error(`explorer.${key} must be a non-negative integer`);
-  }
-  return Number(value);
-}
-
-/** Validate the public response before preserving it as soak evidence. */
-export function parseExplorerEvidence(value: unknown): ExplorerSnapshot {
-  if (!isRecord(value)) throw new Error("explorer response must be a JSON object");
-  const epoch = value.epoch;
-  const issuance = value.issuance;
-  const producer = value.producer;
-  if (!isRecord(epoch)) throw new Error("explorer.epoch must be a JSON object");
-  if (!isRecord(issuance)) throw new Error("explorer.issuance must be a JSON object");
-  if (!isRecord(producer)) throw new Error("explorer.producer must be a JSON object");
-  if (!Array.isArray(epoch.participants)) throw new Error("explorer.epoch.participants must be an array");
-  if (!Array.isArray(value.recentBlocks)) throw new Error("explorer.recentBlocks must be an array");
-
-  requireString(value, "capturedAt");
-  requireString(value, "network");
-  requireString(value, "proofMode");
-  requireString(value, "currencySymbol");
-  requireString(value, "genesisHash");
-  requireString(value, "tipHash");
-  requireString(value, "health");
-  requireInteger(value, "height");
-  requireInteger(value, "peerCount");
-  requireInteger(value, "targetBlockIntervalSec");
-  requireInteger(epoch, "blockIndex");
-  requireInteger(epoch, "blocksRemaining");
-  requireInteger(epoch, "nextSettlementHeight");
-  requireInteger(epoch, "totalParticipationWeight");
-  requireString(epoch, "pendingRewardPoolJGTC");
-  requireInteger(issuance, "settlementIntervalBlocks");
-  requireInteger(issuance, "settlementsCompleted");
-  for (const key of [
-    "preminedJGTC",
-    "genesisSpendableSupplyJGTC",
-    "utxoSupplyJGTC",
-    "pendingEmissionJGTC",
-    "accountedSupplyJGTC",
-    "expectedSupplyJGTC",
-  ]) requireString(issuance, key);
-  if (typeof issuance.supplyConserved !== "boolean") {
-    throw new Error("explorer.issuance.supplyConserved must be a boolean");
-  }
-  for (const [index, raw] of value.recentBlocks.entries()) {
-    if (!isRecord(raw)) throw new Error(`explorer.recentBlocks[${index}] must be a JSON object`);
-    requireInteger(raw, "height");
-    requireInteger(raw, "timestamp");
-    requireString(raw, "hash");
-    requireString(raw, "previousHash");
-  }
-  for (const [index, raw] of epoch.participants.entries()) {
-    if (!isRecord(raw)) throw new Error(`explorer.epoch.participants[${index}] must be a JSON object`);
-    requireString(raw, "address");
-    requireInteger(raw, "participationWeight");
-  }
-  return value as unknown as ExplorerSnapshot;
-}
+const EXPECTED_BLOCK_INTERVAL_SEC = TESTNET_NETWORK.targetBlockIntervalSec;
 
 function add(
   checks: SoakEvidenceCheck[],
@@ -112,7 +41,7 @@ function add(
   checks.push({ id, severity, message });
 }
 
-export function evaluateExplorerEvidence(snapshot: ExplorerSnapshot): SoakEvidenceReport {
+export function evaluateExplorerEvidence(snapshot: ExplorerSummary | ExplorerSnapshot): SoakEvidenceReport {
   const checks: SoakEvidenceCheck[] = [];
   const identityMatches = snapshot.network === EXPECTED_NETWORK &&
     snapshot.proofMode === EXPECTED_PROOF_MODE &&
@@ -127,7 +56,7 @@ export function evaluateExplorerEvidence(snapshot: ExplorerSnapshot): SoakEviden
   );
 
   const cadenceConfigured = snapshot.targetBlockIntervalSec === EXPECTED_BLOCK_INTERVAL_SEC &&
-    snapshot.issuance.settlementIntervalBlocks === EXPECTED_SETTLEMENT_INTERVAL;
+    snapshot.issuance.settlementIntervalBlocks === BLOCKS_PER_EPOCH;
   add(
     checks,
     "chain.cadence",
@@ -141,14 +70,18 @@ export function evaluateExplorerEvidence(snapshot: ExplorerSnapshot): SoakEviden
     ? "zero-premine and zero-genesis-spendable claims hold"
     : "zero-premine issuance claims do not hold");
 
+  // Height zero already accrues the first reward. Check the local schedule
+  // even when every amount supplied by the remote node agrees.
+  const count = snapshot.height + 1;
+  const validHeight = Number.isSafeInteger(count) && count > 0;
   let arithmeticConserved = false;
   try {
     const utxoSupply = parseJGC(snapshot.issuance.utxoSupplyJGTC);
     const pendingEmission = parseJGC(snapshot.issuance.pendingEmissionJGTC);
     const accountedSupply = parseJGC(snapshot.issuance.accountedSupplyJGTC);
     const expectedSupply = parseJGC(snapshot.issuance.expectedSupplyJGTC);
-    arithmeticConserved = utxoSupply >= 0n && pendingEmission >= 0n &&
-      accountedSupply >= 0n && expectedSupply >= 0n &&
+    arithmeticConserved = validHeight && expectedSupply === getCumulativeSupply(count) &&
+      utxoSupply >= 0n && pendingEmission >= 0n &&
       utxoSupply + pendingEmission === accountedSupply &&
       accountedSupply === expectedSupply &&
       snapshot.issuance.pendingEmissionJGTC === snapshot.epoch.pendingRewardPoolJGTC;
@@ -163,38 +96,41 @@ export function evaluateExplorerEvidence(snapshot: ExplorerSnapshot): SoakEviden
     `accounted supply ${snapshot.issuance.accountedSupplyJGTC} JGTC; expected ${snapshot.issuance.expectedSupplyJGTC} JGTC`,
   );
 
-  const expectedSettlements = Math.floor((snapshot.height + 1) / EXPECTED_SETTLEMENT_INTERVAL);
+  const expectedSettlements = Math.floor(count / BLOCKS_PER_EPOCH);
   add(
     checks,
     "issuance.settlements",
-    snapshot.issuance.settlementsCompleted === expectedSettlements ? "pass" : "fail",
+    validHeight && snapshot.issuance.settlementsCompleted === expectedSettlements ? "pass" : "fail",
     `${snapshot.issuance.settlementsCompleted} settlement(s) reported at height ${snapshot.height}`,
   );
 
-  const epochProgressValid = snapshot.epoch.blockIndex >= 0 &&
-    snapshot.epoch.blockIndex < EXPECTED_SETTLEMENT_INTERVAL &&
-    snapshot.epoch.blocksRemaining === EXPECTED_SETTLEMENT_INTERVAL - snapshot.epoch.blockIndex &&
+  const epochProgressValid = validHeight && snapshot.epoch.index === expectedSettlements &&
+    snapshot.epoch.blockIndex === count % BLOCKS_PER_EPOCH &&
+    snapshot.epoch.blocksRemaining === BLOCKS_PER_EPOCH - snapshot.epoch.blockIndex &&
     snapshot.epoch.nextSettlementHeight === snapshot.height + snapshot.epoch.blocksRemaining;
   add(
     checks,
     "epoch.progress",
     epochProgressValid ? "pass" : "fail",
-    `epoch block ${snapshot.epoch.blockIndex}/${EXPECTED_SETTLEMENT_INTERVAL}; next settlement height ${snapshot.epoch.nextSettlementHeight}`,
+    `epoch block ${snapshot.epoch.blockIndex}/${BLOCKS_PER_EPOCH}; next settlement height ${snapshot.epoch.nextSettlementHeight}`,
   );
 
-  const participationWeight = snapshot.epoch.participants.reduce(
-    (sum, participant) => sum + participant.participationWeight,
-    0,
-  );
+  const epoch = snapshot.epoch;
+  const participantCount = "participants" in epoch ? epoch.participants.length : epoch.participantCount;
+  const participationWeight = "participants" in epoch
+    ? epoch.participants.reduce((sum, item) => sum + item.participationWeight, 0)
+    : epoch.recordedParticipationWeight;
   add(
     checks,
     "epoch.participation",
-    participationWeight === snapshot.epoch.totalParticipationWeight ? "pass" : "fail",
-    `${snapshot.epoch.participants.length} participant(s), ${participationWeight} recorded weight`,
+    participationWeight === epoch.totalParticipationWeight && (participantCount === 0) === (participationWeight === 0) ? "pass" : "fail",
+    `${participantCount} recorded keys, ${participationWeight} aggregate weight`,
   );
 
   const blocks = snapshot.recentBlocks;
-  let linked = blocks.length > 0 && blocks[0]!.height === snapshot.height && blocks[0]!.hash === snapshot.tipHash;
+  let linked = blocks.length > 0 && blocks[0]!.height === snapshot.height && blocks[0]!.hash === snapshot.tipHash &&
+    new Set(blocks.map(block => block.hash)).size === blocks.length &&
+    blocks.every(block => block.height !== 0 || block.hash === EXPECTED_GENESIS);
   const intervals: number[] = [];
   for (let index = 0; index < blocks.length - 1; index++) {
     const newer = blocks[index]!;
@@ -251,7 +187,7 @@ export function evaluateExplorerEvidence(snapshot: ExplorerSnapshot): SoakEviden
       height: snapshot.height,
       tipHash: snapshot.tipHash,
       settlementsCompleted: snapshot.issuance.settlementsCompleted,
-      participantCount: snapshot.epoch.participants.length,
+      participantCount,
       recentAverageBlockIntervalSec: averageInterval,
     },
     summary,

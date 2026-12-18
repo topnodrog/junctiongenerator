@@ -1,0 +1,65 @@
+{
+  "schemaVersion": "jgc-solo-soak/v2",
+  "mode": "simnet",
+  "hosts": 1,
+  "genesisHash": "2267e5e4db3c00d9c158a62d71b805c1612448ced135a196293d2e5a8cc40679",
+  "headerClock": "synthetic",
+  "fixtureIntervalSec": 600,
+  "productionPauseMs": 500,
+  "startedAt": "2026-12-13T08:44:39.667Z",
+  "completedAt": "2026-12-14T01:08:13.189Z",
+  "elapsedMs": 59013816,
+  "nodes": 5,
+  "blocksRequested": 100000,
+  "blocksProduced": 100000,
+  "topology": "line",
+  "partition": {
+    "exercised": true,
+    "isolatedNodeHeight": 50000,
+    "splitHeight": 50000,
+    "splitHash": "3bf177f3bbbe3d245c3e82bbb43fa343e9b04927e4387525c4c22fc5f663f0f7",
+    "isolatedTipHash": "3bf177f3bbbe3d245c3e82bbb43fa343e9b04927e4387525c4c22fc5f663f0f7",
+    "isolatedPeerCount": 0,
+    "firstSegmentSynced": true,
+    "reconnectSynced": true
+  },
+  "allNodesAgree": true,
+  "finalTips": [
+    {
+      "tipHash": "51af9d368a660bf31b3ca7e8f9c1a17440b379b100932d7c9002303d749f8b96",
+      "tipHeight": 100000,
+      "peerCount": 1,
+      "pendingProofs": 0,
+      "mempoolSize": 0
+    },
+    {
+      "tipHash": "51af9d368a660bf31b3ca7e8f9c1a17440b379b100932d7c9002303d749f8b96",
+      "tipHeight": 100000,
+      "peerCount": 2,
+      "pendingProofs": 0,
+      "mempoolSize": 0
+    },
+    {
+      "tipHash": "51af9d368a660bf31b3ca7e8f9c1a17440b379b100932d7c9002303d749f8b96",
+      "tipHeight": 100000,
+      "peerCount": 2,
+      "pendingProofs": 0,
+      "mempoolSize": 0
+    },
+    {
+      "tipHash": "51af9d368a660bf31b3ca7e8f9c1a17440b379b100932d7c9002303d749f8b96",
+      "tipHeight": 100000,
+      "peerCount": 2,
+      "pendingProofs": 0,
+      "mempoolSize": 0
+    },
+    {
+      "tipHash": "51af9d368a660bf31b3ca7e8f9c1a17440b379b100932d7c9002303d749f8b96",
+      "tipHeight": 100000,
+      "peerCount": 1,
+      "pendingProofs": 0,
+      "mempoolSize": 0
+    }
+  ],
+  "releaseBoundary": "Single-host simulation only. No real-cadence, multi-host, useful-work or launch credit."
+}

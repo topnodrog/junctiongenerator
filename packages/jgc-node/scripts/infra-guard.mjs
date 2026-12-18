@@ -46,7 +46,12 @@ function activeFiles(dir) {
   return result;
 }
 
-const files = activeFiles(deployDir).sort();
+const files = [
+  ...activeFiles(deployDir),
+  ...activeFiles(resolve(packageRoot, "scripts/windows")),
+  ...activeFiles(resolve(packageRoot, "src/scripts")),
+  ...["package.json", "compose.runner.yml", "scripts/stage-runner-release.mjs"].map(p => resolve(packageRoot, p)),
+].sort();
 for (const file of files) {
   const contents = readFileSync(file, "utf8");
   for (const [token, label] of forbidden) {

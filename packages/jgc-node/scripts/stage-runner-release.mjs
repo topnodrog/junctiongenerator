@@ -15,16 +15,22 @@ if (typeof version !== "string" || !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(v
   throw new Error("package.json must contain a valid release version");
 }
 
-const distRoot = join(packageRoot, "dist");
-if (!existsSync(join(distRoot, "scripts", "testnet-node.js"))) {
-  throw new Error("dist/scripts/testnet-node.js is missing; run npm run build first");
+const git = (...args) => execFileSync("git", args, { cwd: packageRoot, windowsHide: true });
+const head = () => git("rev-parse", "HEAD").toString().trim();
+const commit = process.argv.includes("--from-head") ? head() : process.env.JGC_RELEASE_COMMIT ?? "working-tree";
+if (commit !== "working-tree") {
+  if (!/^[a-f0-9]{40}$/.test(commit) || commit !== head()) {
+    throw new Error("JGC_RELEASE_COMMIT must match the checked-out HEAD");
+  }
+  git("diff", "--quiet", "--no-ext-diff", "HEAD", "--", ".");
+}
+if (process.env.JGC_RELEASE_SEEDS) {
+  throw new Error("Release bundles do not embed peers. Supply JGC_SEEDS at runtime.");
 }
 
 const releaseRoot = join(packageRoot, ".tmp", "release");
 const bundleName = `jgc-node-v${version}`;
 const bundleRoot = join(releaseRoot, bundleName);
-rmSync(releaseRoot, { recursive: true, force: true });
-mkdirSync(bundleRoot, { recursive: true });
 
 const paths = [
   ".dockerignore",
@@ -56,34 +62,31 @@ const paths = [
   "tsconfig.json",
 ];
 
-for (const relativePath of paths) {
-  const source = join(packageRoot, relativePath);
-  if (!existsSync(source)) throw new Error(`release input is missing: ${relativePath}`);
-  const destination = join(bundleRoot, relativePath);
-  mkdirSync(dirname(destination), { recursive: true });
-  cpSync(source, destination, { recursive: true });
+// A release labelled with a commit contains only regular Git blobs at that
+// commit. Local line endings, untracked files and an old dist/ cannot enter it.
+rmSync(bundleRoot, { recursive: true, force: true });
+mkdirSync(bundleRoot, { recursive: true });
+if (commit === "working-tree") {
+  // Also used for an operator rehearsal from an extracted archive without Git.
+  for (const path of paths) cpSync(join(packageRoot, path), join(bundleRoot, path), { recursive: true });
+} else {
+  const files = git("ls-tree", "-rz", commit, "--", ...paths).toString().split("\0").filter(Boolean);
+  for (const entry of files) {
+    const match = /^100(?:644|755) blob ([a-f0-9]+)\t([^\r\n\t]+)$/.exec(entry);
+    if (!match) throw new Error("Release sources must be regular files");
+    const [, blob, path] = match;
+    const destination = join(bundleRoot, path);
+    mkdirSync(dirname(destination), { recursive: true });
+    writeFileSync(destination, git("cat-file", "blob", blob));
+  }
 }
-cpSync(distRoot, join(bundleRoot, "dist"), { recursive: true });
+for (const path of paths) {
+  if (!existsSync(join(bundleRoot, path))) throw new Error(`release input is missing: ${path}`);
+}
 
-const networks = await import(pathToFileURL(join(distRoot, "config", "networks.js")).href);
-const commit = process.env.JGC_RELEASE_COMMIT ?? "working-tree";
-if (commit !== "working-tree" && !/^[0-9a-f]{40}$/.test(commit)) {
-  throw new Error("JGC_RELEASE_COMMIT must be a full lowercase Git commit hash");
-}
-if (commit !== "working-tree") {
-  let head;
-  try {
-    head = execFileSync("git", ["rev-parse", "HEAD"], {
-      cwd: packageRoot,
-      encoding: "utf8",
-    }).trim();
-  } catch {
-    throw new Error("JGC_RELEASE_COMMIT requires a Git checkout");
-  }
-  if (head !== commit) {
-    throw new Error(`JGC_RELEASE_COMMIT ${commit} does not match checked-out HEAD ${head}`);
-  }
-}
+execFileSync(process.execPath, [fileURLToPath(import.meta.resolve("typescript/bin/tsc")), "--project", bundleRoot],
+  { cwd: packageRoot, stdio: "inherit", windowsHide: true });
+const networks = await import(pathToFileURL(join(bundleRoot, "dist/config/networks.js")).href);
 
 const baseManifest = {
   artifact: bundleName,
@@ -92,11 +95,7 @@ const baseManifest = {
   network: networks.TESTNET_NETWORK.chainId,
   genesisHash: networks.TESTNET_GENESIS_HASH,
   proofMode: networks.TESTNET_NETWORK.proofMode,
-  // Provider-neutral bootstrap list. Operators can override it for a release;
-  // no Fly.io or Google-hosted hostname is baked into the runner bundle.
-  seeds: (process.env.JGC_RELEASE_SEEDS
-    ?? "wss://seed-a.junctiongenerator.net,wss://seed-b.junctiongenerator.net,wss://seed-c.example.net")
-    .split(",").map((seed) => seed.trim()).filter(Boolean),
+  bootstrap: "operator-supplied",
 };
 const manifest = buildReleaseManifest(baseManifest, collectReleaseFiles(bundleRoot));
 validateReleaseManifestMetadata(manifest, bundleRoot);

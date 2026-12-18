@@ -1,42 +1,48 @@
 #!/usr/bin/env bash
-# Post-deployment verification. Fails closed: any missing check is an error.
+# Check the public edge. Never print operator addresses, bodies or raw network errors.
 set -euo pipefail
-HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck disable=SC1091
-[[ -f "$HERE/.env" ]] && source "$HERE/.env"
-: "${JGC_SEED_HOSTNAME:?}" "${JGC_ADVERTISE_URL:?}"
-BASE="https://${JGC_SEED_HOSTNAME}"
+source "$(dirname "${BASH_SOURCE[0]}")/seed-config.sh"
+base="https://$host"
 
 check() {
   local label="$1"; shift
-  if "$@" >/dev/null; then echo "PASS  $label"; else echo "FAIL  $label" >&2; return 1; fi
+  if "$@" >/dev/null 2>&1; then echo "PASS  $label"; else echo "FAIL  $label" >&2; return 1; fi
 }
 
-check_websocket_upgrade() {
-  local key status curl_status=0
+request() { curl -q --noproxy '*' --silent --max-time 6 --output /dev/null "$@"; }
+status_is() {
+  local want="$1" got; shift
+  got="$(request --write-out '%{http_code}' "$@")" || return 1
+  [[ "$got" == "$want" ]]
+}
+
+upgrade() {
+  local key status rc=0
   key="$(openssl rand -base64 16)" || return 1
-  # curl may wait for the upgraded connection to close after receiving HTTP 101.
-  status="$(curl --http1.1 --silent --max-time 5 --output /dev/null --write-out '%{http_code}' \
-    --header 'Connection: Upgrade' \
-    --header 'Upgrade: websocket' \
-    --header 'Sec-WebSocket-Version: 13' \
-    --header "Sec-WebSocket-Key: $key" \
-    "https://${JGC_ADVERTISE_URL#wss://}")" || curl_status=$?
-  [[ "$status" == 101 && ("$curl_status" == 0 || "$curl_status" == 28) ]]
+  status="$(request --http1.1 --write-out '%{http_code}' --header 'Connection: Upgrade' \
+    --header 'Upgrade: websocket' --header 'Sec-WebSocket-Version: 13' \
+    --header "Sec-WebSocket-Key: $key" "https://${JGC_ADVERTISE_URL#wss://}")" || rc=$?
+  # curl may time out waiting for the upgraded connection to close.
+  [[ "$status" == 101 && ("$rc" == 0 || "$rc" == 28) ]]
 }
 
-check "TLS healthz" curl --fail --silent --show-error "$BASE/healthz"
-check "advertised P2P WebSocket upgrade" check_websocket_upgrade
-check "public explorer" curl --fail --silent --show-error "$BASE/explorer"
-check "private status is not exposed" bash -c "test \"\$(curl --silent --output /dev/null --write-out '%{http_code}' '$BASE/status')\" = 404"
-check "operator port 7777 is not public" bash -c "! curl --silent --max-time 3 http://${JGC_SEED_HOSTNAME}:7777/status"
-check "CORS does not reflect an arbitrary origin" bash -c "! curl --silent --show-error --header 'Origin: https://evil.example' --output /dev/null --write-out '%{http_code}' '$BASE/healthz' | grep -q '^200$'"
-check "TLS certificate is valid for at least 14 days" bash -c "echo | openssl s_client -connect ${JGC_SEED_HOSTNAME}:443 -servername ${JGC_SEED_HOSTNAME} 2>/dev/null | openssl x509 -noout -checkend 1209600"
+closed_port() {
+  local connected rc=0
+  connected="$(request --write-out '%{remote_ip}' "http://$host:$1/")" || rc=$?
+  [[ -z "$connected" && ( "$rc" == 7 || "$rc" == 28 ) ]]
+}
 
+certificate() {
+  timeout 10 openssl s_client -connect "$host:443" -servername "$host" -verify_return_error \
+    -verify_hostname "$host" </dev/null | openssl x509 -noout -checkend 1209600
+}
+
+check "testnet identity, health and supply flag" node "$HERE/monitor.mjs" --seeds "$JGC_ADVERTISE_URL"
+check "advertised WebSocket upgrade" upgrade
+for path in status balance metrics; do check "private /$path" status_is 404 "$base/$path"; done
+for port in 7777 7778 19444; do check "closed port $port" closed_port "$port"; done
+check "foreign origin rejected" status_is 403 --header 'Origin: https://other.example' "$base/healthz"
+check "certificate valid for at least 14 days" certificate
 if [[ -f "$HERE/inventory.json" ]]; then
-  echo "PASS  inventory present"
   node "$HERE/monitor.mjs" --inventory "$HERE/inventory.json"
-else
-  echo "WARN  inventory.json not present; create it from inventory.example.json"
 fi
-echo "Verification complete. Record the output with your deployment evidence."

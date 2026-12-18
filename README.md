@@ -25,7 +25,7 @@ node scripts/search.mjs "checksum failure"
 node --test scripts/test/search.test.mjs
 ```
 
-The example searches [eight public passages](src/lib/samples.json) and returns four matches. The first points to [the storage recovery guide, lines 33–35](https://github.com/topnodrog/junctiongenerator/blob/56be77b263dab9a5ffa0c043691bfadd8887019e/packages/jgc-node/docs/STORAGE-RECOVERY.md#L33-L35). Add file paths to search your own text one line at a time.
+The example searches [eight public passages](src/lib/samples.json) and returns four matches. The first points to [the storage recovery guide, lines 33–35](https://github.com/topnodrog/junctiongenerator/blob/f6b2c3663e4a7fb5eccdefc7a31cb8af97bb2a4a/packages/jgc-node/docs/STORAGE-RECOVERY.md#L33-L35). Add file paths to search your own text one line at a time.
 
 ```sh
 node scripts/search.mjs "deterministic" packages/jg-codegen/README.md
@@ -44,7 +44,7 @@ node scripts/search.mjs "deterministic" packages/jg-codegen/README.md
 | Network research | [Experimental node](packages/jgc-node/README.md) · [Evidence requirements](docs/mainnet/GATE_CLOSURE_PROTOCOL.md) · [Gate status](docs/mainnet/gate-status.json) |
 | Earlier services and contracts | [History and safety warnings](docs/PROJECT_HISTORY.md) |
 
-**Network launch is paused.** JGTC has no monetary value. No JGC mainnet has launched. Search works without the test network or a wallet. Never fund the legacy JGT contracts on Base.
+**Mainnet remains blocked.** JGTC has no monetary value. No JGC mainnet has launched. Search works without the test network or a wallet. Never fund the legacy JGT contracts on Base.
 
 > **Original deployer wallet (COMPROMISED — DO NOT USE):** `0x5f89d06E0D4dBe3C125a49FD9213624aD8a991d4`
 

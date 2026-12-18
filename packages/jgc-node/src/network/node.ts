@@ -27,6 +27,7 @@
 
 import { EventEmitter } from "events";
 import { AuthSession } from "./auth-session.js";
+import { discoveryAddress } from "./discovery.js";
 import {
   peerMessageSignatureHash,
 } from "./wire.js";
@@ -73,7 +74,7 @@ import { AuditStore } from "../storage/audit-store.js";
 import { PeerGuard, DEFAULT_PEER_GUARD_POLICY, type PeerViolation } from "./peer-guard.js";
 import { MAINNET_NETWORK, networkGenesisHash } from "../config/networks.js";
 import { networkBlockWork, nextNetworkDifficultyBits, prefersChainTip } from "../config/difficulty-policy.js";
-import { assertMainnetLaunchAllowed } from "../config/mainnet-readiness.js";
+import { assertMainnetLaunchAllowed, assertMainnetRuntimeAllowed } from "../config/mainnet-readiness.js";
 import { validatorStakeSnapshot } from "../consensus/validator-bonds.js";
 import {
   quantumVerifyContributionSignature,
@@ -130,14 +131,13 @@ interface NetworkIdentityPayload {
 // Chain State
 // ─────────────────────────────────────────────────────────────────────────────
 
-/**
- * Minimal chain state maintained by the node.
- *
- * BITCOIN ANALOG: CChainState in validation.h
- *   - m_chain: CChain (ordered vector of CBlockIndex*)
- *   - m_chainman: ChainstateManager
- *   - m_blockman: BlockManager (LevelDB index)
- */
+export interface BlockIndex {
+  has(hash: Hash256): boolean;
+  get(hash: Hash256): Block | undefined;
+  set(hash: Hash256, block: Block): void;
+  delete(hash: Hash256): boolean;
+}
+
 export interface ChainState {
   /** Best chain tip block hash. */
   tipHash: Hash256;
@@ -145,8 +145,8 @@ export interface ChainState {
   tipHeight: number;
   /** Map of blockHash → BlockHeader for chain traversal. */
   headers: Map<Hash256, BlockHeader>;
-  /** Map of blockHash → Block (in-memory cache; production: LevelDB). */
-  blocks: Map<Hash256, Block>;
+  /** Block bodies may live on scratch disk during long local simulations. */
+  blocks: BlockIndex;
   /** Height → hash index for the active chain (enables forward traversal
    *  in GETHEADERS/GETBLOCKS service; Bitcoin: CChain's height-indexed vector). */
   heightIndex: Map<number, Hash256>;
@@ -243,8 +243,11 @@ export class JGCNode extends EventEmitter {
   private readonly peerAuthenticationRequired: boolean;
   private readonly authSessions = new Map<string, { session: AuthSession; timer: ReturnType<typeof setTimeout> }>();
 
-  constructor(config: NodeConfig, genesisBlock: Block) {
+  constructor(config: NodeConfig, genesisBlock: Block, scratch?: BlockIndex) {
     super();
+    if (scratch && (config.chainId !== undefined || config.dataDir !== undefined)) {
+      throw new Error("scratch block storage is restricted to ephemeral simulations");
+    }
     if (config.chainId === MAINNET_NETWORK.chainId) {
       if (config.networkMagic !== MAINNET_NETWORK.networkMagic
           || config.consensusVersion !== MAINNET_NETWORK.consensusVersion
@@ -259,11 +262,7 @@ export class JGCNode extends EventEmitter {
       if (config.requirePeerAuthentication !== true) {
         throw new Error("mainnet requires authenticated P2P mode");
       }
-      // A release-specific record cannot override the readiness of this binary.
-      assertMainnetLaunchAllowed();
-      if (config.mainnetReadiness === undefined) {
-        throw new Error("mainnet node requires a release-specific readiness record");
-      }
+      assertMainnetRuntimeAllowed();
     }
     this.config = config;
     this.genesis = genesisBlock;
@@ -300,11 +299,13 @@ export class JGCNode extends EventEmitter {
 
     // Initialize chain state from genesis.
     const genesisHash = hashBlockHeader(genesisBlock.header);
+    const blocks = scratch ?? new Map<Hash256, Block>();
+    blocks.set(genesisHash, genesisBlock);
     this.chain = {
       tipHash:               genesisHash,
       tipHeight:             0,
       headers:               new Map([[genesisHash, genesisBlock.header]]),
-      blocks:                new Map([[genesisHash, genesisBlock]]),
+      blocks,
       heightIndex:           new Map([[0, genesisHash]]),
       epochState:            initEpochState(0, genesisBlock.header.timestamp),
       currentDifficultyBits: genesisBlock.header.difficultyBits,
@@ -465,7 +466,7 @@ export class JGCNode extends EventEmitter {
     }
     this.replaying = false;
     const from = applyFromHeight > 1 ? ` (from snapshot @${applyFromHeight - 1}, applied ${applied} tail block(s))` : "";
-    console.log(`[Node] Replayed ${blocks.length} block(s) from ${this.config.dataDir} — tip height ${this.chain.tipHeight}${from}`);
+    console.log(`[Node] Replayed ${blocks.length} block(s) — tip height ${this.chain.tipHeight}${from}`);
   }
 
   /** Replace active chain state (tip, scalars, epoch accumulator, UTXO set) with a
@@ -509,12 +510,12 @@ export class JGCNode extends EventEmitter {
   connectPeer(peer: PeerConnection): boolean {
     if (this.peers.has(peer.info.peerId)) { peer.disconnect(); return false; }
     if (this.peers.size >= this.config.maxPeers) {
-      console.warn(`[Node] Max peers (${this.config.maxPeers}) reached — rejecting ${peer.info.address}`);
+      console.warn(`[Node] Max peers (${this.config.maxPeers}) reached`);
       peer.disconnect();
       return false;
     }
     if (!this.peerGuard.admit(peer.info.address, peer.info.inbound)) {
-      console.warn(`[Node] Peer guard rejected ${peer.info.address}`);
+      console.warn("[Node] Peer guard rejected connection");
       peer.disconnect();
       return false;
     }
@@ -600,7 +601,7 @@ export class JGCNode extends EventEmitter {
           clearTimeout(auth.timer);
         }
       } catch {
-        console.warn(`[Node] Disconnecting ${peerId}: invalid or replayed P2P message authentication`);
+        console.warn("[Node] Disconnecting peer after invalid or replayed P2P authentication");
         this.disconnectPeer(peerId);
         return;
       }
@@ -608,7 +609,7 @@ export class JGCNode extends EventEmitter {
 
     if (this.config.requireNetworkIdentity &&
         !peer.info.networkIdentityVerified && msg.type !== MT.VERSION) {
-      console.warn(`[Node] Disconnecting ${peerId}: chain data received before network identity`);
+      console.warn("[Node] Disconnecting peer for sending chain data before network identity");
       this.disconnectPeer(peerId);
       return;
     }
@@ -674,11 +675,11 @@ export class JGCNode extends EventEmitter {
         break;
 
       case MT.GETADDR:
-        await this.handleGetAddr(peer);
+        if (!this.config.seedOnly) await this.handleGetAddr(peer);
         break;
 
       case MT.ADDR:
-        await this.handleAddr(peer, msg.payload as { addrs: string[] });
+        if (!this.config.seedOnly) await this.handleAddr(peer, msg.payload as { addrs: string[] });
         break;
 
       case MT.VERACK:
@@ -689,7 +690,7 @@ export class JGCNode extends EventEmitter {
         break;
 
       default:
-        console.debug(`[Node] Unknown message type ${msg.type} from peer ${peerId}`);
+        console.debug("[Node] Unknown peer message type");
     }
   }
 
@@ -717,7 +718,7 @@ export class JGCNode extends EventEmitter {
       const reason = mismatches.length > 0
         ? `incompatible network identity (${mismatches.join(", ")})`
         : `missing network identity (${missing.join(", ")})`;
-      console.warn(`[Node] Disconnecting ${peer.info.peerId}: ${reason}`);
+      console.warn(`[Node] Disconnecting peer for ${reason}`);
       this.disconnectPeer(peer.info.peerId);
       this.emit("peer:incompatible", { peerId: peer.info.peerId, reason });
       return;
@@ -731,7 +732,7 @@ export class JGCNode extends EventEmitter {
 
     // Discovery: record the peer's self-advertised dialable URL and ask it for the
     // addresses it knows, so the network can form without a central seed.
-    if (payload.listenUrl) {
+    if (this.canShareAddress(payload.listenUrl)) {
       peer.info.advertisedUrl = payload.listenUrl;
     }
 
@@ -740,8 +741,10 @@ export class JGCNode extends EventEmitter {
   }
 
   private async beginPeerSync(peer: PeerConnection): Promise<void> {
-    if (peer.info.advertisedUrl) this.addAddr(peer.info.advertisedUrl);
-    await peer.send(this.buildMessage(MT.GETADDR, {}));
+    if (!this.config.seedOnly) {
+      if (peer.info.advertisedUrl) this.addAddr(peer.info.advertisedUrl);
+      await peer.send(this.buildMessage(MT.GETADDR, {}));
+    }
 
     // If peer is ahead of us, request headers (headers-first sync).
     if (peer.info.startHeight > this.chain.tipHeight && !this.headerSync.has(peer)) {
@@ -757,8 +760,9 @@ export class JGCNode extends EventEmitter {
 
   /** Learn advertised peer addresses and gossip genuinely-new ones onward. */
   private async handleAddr(peer: PeerConnection, payload: { addrs: string[] }): Promise<void> {
+    if (!Array.isArray(payload?.addrs)) return;
     const fresh: string[] = [];
-    for (const url of (payload.addrs ?? []).slice(0, MAX_ADDR_PER_MESSAGE)) {
+    for (const url of payload.addrs.slice(0, MAX_ADDR_PER_MESSAGE)) {
       if (this.addAddr(url)) fresh.push(url);
     }
     if (fresh.length === 0) return;
@@ -990,11 +994,6 @@ export class JGCNode extends EventEmitter {
     this.pendingProofs.push(contrib);
     this.emit("proof", contrib);
 
-    console.log(
-      `[Node] Compute proof from ${contrib.minerAddress.slice(0, 16)}…: ` +
-      `${contrib.proof.tflopsWeight} TFLOPS (${contrib.proof.circuitId})`
-    );
-
     // Relay proof to other peers so all nodes can include it in their block candidates.
     for (const [pid, p] of this.peers) {
       if (pid !== peer.info.peerId) {
@@ -1154,7 +1153,7 @@ export class JGCNode extends EventEmitter {
   private syncResponseDeadline(peer: PeerConnection): NodeJS.Timeout {
     const timer = setTimeout(() => {
       if (this.headerSync.get(peer)?.timer !== timer) return;
-      console.warn(`[Node] Disconnecting ${peer.info.peerId}: block sync timed out`);
+      console.warn("[Node] Disconnecting peer after block sync timeout");
       this.disconnectPeer(peer.info.peerId);
     }, this.config.peerSyncTimeoutMs ?? DEFAULT_PEER_SYNC_TIMEOUT_MS);
     timer.unref();
@@ -1570,7 +1569,7 @@ export class JGCNode extends EventEmitter {
       userAgent:   "/JGCNode:0.1.0/",
       startHeight: this.chain.tipHeight,
       bestBlock:   this.chain.tipHash,
-      listenUrl:   this.config.advertiseUrl,  // self-advertise for peer discovery
+      listenUrl:   this.canShareAddress(this.config.advertiseUrl) ? this.config.advertiseUrl : undefined,
       chainId:     this.config.chainId ?? "jgc-development",
       genesisHash: hashBlockHeader(this.genesis.header),
       consensusVersion: this.config.consensusVersion ?? this.genesis.header.version,
@@ -1583,11 +1582,14 @@ export class JGCNode extends EventEmitter {
   // BITCOIN ANALOG: addrman (CAddrMan) + GETADDR/ADDR
   // ─────────────────────────────────────────────────────────────────────────
 
+  private canShareAddress(value: unknown): value is string {
+    return !this.config.seedOnly && discoveryAddress(value, !this.config.chainId && !this.config.requireNetworkIdentity);
+  }
+
   /** Record a dialable peer URL. Ignores our own advertised URL and malformed
    *  entries; evicts the oldest when the book is full. Returns true if newly added. */
   private addAddr(url: string): boolean {
-    if (!url || url === this.config.advertiseUrl) return false;
-    if (!/^wss?:\/\/[^\s]+$/.test(url)) return false;
+    if (url === this.config.advertiseUrl || !this.canShareAddress(url)) return false;
     const known = this.addrBook.has(url);
     this.addrBook.set(url, Math.floor(Date.now() / 1000));
     if (!known && this.addrBook.size > MAX_ADDR_BOOK) {
@@ -1727,7 +1729,9 @@ export class JGCNode extends EventEmitter {
     return {
       tipHash:       this.chain.tipHash,
       tipHeight:     this.chain.tipHeight,
-      peerCount:     this.peers.size,
+      // A socket alone cannot establish that the observer joined this network.
+      peerCount: [...this.peers.values()].filter(({ info }) => info.networkIdentityVerified &&
+        (!this.peerAuthenticationRequired || info.authenticatedPublicKey)).length,
       pendingProofs: this.pendingProofs.length,
       mempoolSize:   this.mempool.size,
     };

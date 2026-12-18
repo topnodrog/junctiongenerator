@@ -2,10 +2,24 @@
 param(
   [string]$NodePath,
   [switch]$NoStart,
-  [string[]]$Seeds = @("wss://seed-a.junctiongenerator.net", "wss://seed-b.junctiongenerator.net")
+  [string[]]$Seeds = @()
 )
 
 $ErrorActionPreference = "Stop"
+# Validate before building or stopping any existing task. Task Scheduler stores
+# one command line, so accept only unambiguous public WSS arguments.
+if (-not $Seeds -or $Seeds.Count -gt 32) { throw "Supply 1 to 32 operator addresses with -Seeds." }
+$seen = @{}
+foreach ($seed in $Seeds) {
+  $uri = $null
+  if ($seed -notmatch '^wss://[a-z0-9.\[\]:_-]+(?:/[a-z0-9._~/-]*)?$' -or
+      -not [Uri]::TryCreate($seed, [UriKind]::Absolute, [ref]$uri) -or
+      -not $uri.Host -or $uri.Host -match '\.(example|invalid)$' -or
+      $uri.Port -eq 0 -or $seen.ContainsKey($uri.AbsoluteUri)) {
+    throw "Each seed must be a distinct WSS URL without credentials, queries or fragments."
+  }
+  $seen[$uri.AbsoluteUri] = $true
+}
 . (Join-Path $PSScriptRoot "JgcNode.Common.ps1")
 
 $packageRoot = Get-JgcNodePackageRoot
@@ -41,9 +55,6 @@ if ($existingStatus -and $existingStatus.running) {
 }
 
 $account = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
-if ($Seeds.Count -lt 1 -or ($Seeds | Where-Object { $_ -notmatch '^wss://' })) {
-  throw "Every -Seeds entry must be a wss:// URL. Do not use cleartext public seeds."
-}
 $seedArguments = $Seeds | ForEach-Object { @("--seed", $_) }
 $arguments = (@("dist/scripts/testnet-node.js", "--participate") + $seedArguments) -join " "
 

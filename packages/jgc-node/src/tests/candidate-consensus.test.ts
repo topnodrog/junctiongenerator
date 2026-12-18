@@ -28,7 +28,7 @@ const candidateReadiness = {
 };
 jest.unstable_mockModule("../config/mainnet-readiness.js", () => ({
   ...readiness,
-  assertMainnetLaunchAllowed: (record: unknown = candidateReadiness) => readiness.assertMainnetLaunchAllowed(record),
+  assertMainnetRuntimeAllowed: () => readiness.assertMainnetLaunchAllowed(candidateReadiness),
 }));
 const { JGCNode } = await import("../network/node.js");
 const config = (dataDir?: string): NodeConfig => ({

@@ -1,0 +1,32 @@
+{
+  "revision": "5923dd84e44295e4963efc10d529537294382a9b",
+  "date": "2026-12-14",
+  "run": "49243169055",
+  "attempt": 1,
+  "workflow": ".github/workflows/jgc-node-release.yml",
+  "builds": [
+    {
+      "platform": "Ubuntu 22.04",
+      "job": "151494425697"
+    },
+    {
+      "platform": "Ubuntu 24.04",
+      "job": "151494425185"
+    }
+  ],
+  "verificationJob": "151494820755",
+  "localComparison": {
+    "platform": "Windows",
+    "node": "24.13.0",
+    "npm": "11.21.1",
+    "python": "3.11.15"
+  },
+  "sha256": {
+    "tree": "765ed33d3f1a7aa8ae2393c8b9bb29356edfd3094a9e8e68e2275708a8f4236c",
+    "zip": "e18699e512ff5ff6c43e31c310a774114b09da87c2235decedac079fc168b9f5",
+    "sbom": "e7aa9f89ff6521afec405764550cdbbb34995bbc9b73d02856192750078c6889"
+  },
+  "files": 839,
+  "components": 416,
+  "scope": "Portable JGTC testnet runner only. Both GitHub jobs belong to the same project. The Windows comparison was local and unsigned. No volunteer wallet ZIP acceptance, independent signatures or release approval."
+}

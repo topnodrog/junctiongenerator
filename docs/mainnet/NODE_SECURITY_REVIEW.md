@@ -31,11 +31,11 @@ if (req.headers["access-control-request-private-network"] === "true")
   res.setHeader("Access-Control-Allow-Private-Network", "true");
 ```
 
-Any web page could answer a PNA preflight and read `http://127.0.0.1:7777/status` from a visitor's browser, exposing the watched address, balances, role, producer errors and uptime. Fix: exact origin allowlist (`JGC_STATUS_ALLOWED_ORIGINS`), `403` for unknown origins, PNA only for allowlisted origins on a loopback bind, and security headers (`nosniff`, `no-referrer`, `default-src 'none'`, `no-store`). Regression: `src/tests/status-server-security.test.ts`.
+The local status endpoint includes the watched address, balance, role and uptime. It rejects cross-origin requests and unexpected loopback hostnames. No endpoint grants browser private-network access. The public listener can opt in exact HTTPS origins for aggregate routes. See `src/tests/status-server-security.test.ts`.
 
 ### H-02 — Private status reachable on a public bind (High, fixed)
 
-`compose.testnet.yml`, the legacy seed deployments and `Dockerfile` all set `JGC_STATUS_HOST=0.0.0.0`. `/status` and `/` shared that listener with the public `/explorer` route. A reverse-proxy misconfiguration (or a published port) would leak operator state. Fix: private routes return `404` on any non-loopback bind; `JGC_PUBLIC_API_PORT` starts a second, `publicApiOnly` listener with just `/healthz`, `/explorer`, `/balance`; explicit `statusToken` is mandatory if an operator deliberately re-enables private status remotely. `deploy/selfhosted/Caddyfile` also hard-blocks `/status`.
+The dedicated public listener only returns health and selected chain aggregates. The collector uses the same field list. Queries by address require a private loopback listener. Remote operator status requires an explicit override and token. The self-hosted edge blocks both private routes. P2P traffic and public ledger data can still reveal addresses and network connections. Keep raw logs private.
 
 ### H-03 — Placeholder Groth16 verifying keys were launchable (Critical → enforced blocker, fixed at the gate)
 

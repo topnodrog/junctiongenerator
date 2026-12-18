@@ -61,10 +61,11 @@ describe("public JGTC testnet explorer", () => {
     expect(testNode.getChainInfo().pendingProofs).toBe(1);
     await expect(producer.tickNow()).resolves.not.toBeNull();
     expect(testNode.getChainInfo().tipHeight).toBe(1);
-    expect(explorerSnapshot(testNode, producer).epoch.participants[0]).toMatchObject({
-      address: identity.address,
-      sharePercent: 100,
-    });
+    const summary = explorerSnapshot(testNode, producer);
+    expect(summary.epoch.participantCount).toBe(1);
+    expect(summary.epoch.recordedParticipationWeight).toBeGreaterThan(0);
+    expect(summary.recentBlocks[0].contributionCount).toBe(1);
+    expect(JSON.stringify(summary)).not.toContain(identity.address);
   });
 
   it("reports zero-premine issuance and balances from canonical chain state", () => {
@@ -100,9 +101,17 @@ describe("public JGTC testnet explorer", () => {
     });
   });
 
-  it("serves only the narrow public routes alongside private status", async () => {
+  it("filters nested identifiers from HTTP responses, including unexpected provider fields", async () => {
     const testNode = node();
     const producer = new DesignatedBlockProducer(testNode);
+    const clean = explorerSnapshot(testNode, producer);
+    const privateValue = "1QGC" + "a".repeat(40);
+    const raw = {
+      ...clean, producer: { lastError: privateValue }, hostname: privateValue,
+      epoch: { ...clean.epoch, participants: [{ address: privateValue, projectedJGTC: "1" }] },
+      issuance: { ...clean.issuance, address: privateValue },
+      recentBlocks: clean.recentBlocks.map(b => ({ ...b, participants: [privateValue] })),
+    };
     const handle = await startStatusServer(() => ({
       running: true,
       version: "test",
@@ -122,16 +131,20 @@ describe("public JGTC testnet explorer", () => {
     }), {
       host: "127.0.0.1",
       port: 0,
-      publicApi: {
-        explorer: () => explorerSnapshot(testNode, producer),
-        balance: (address) => addressBalance(testNode, address),
-      },
+      publicApi: { explorer: () => raw },
+      localBalance: address => addressBalance(testNode, address),
+      statusToken: "operator-only",
     });
 
     try {
       const response = await fetch(`http://127.0.0.1:${handle.port}/explorer`);
       expect(response.status).toBe(200);
-      expect((await response.json() as { height: number }).height).toBe(0);
+      expect(await response.json()).toEqual(clean);
+      const endpoint = `http://127.0.0.1:${handle.port}/balance?address=${privateValue}`;
+      expect((await fetch(endpoint)).status).toBe(401);
+      const headers = { Authorization: "Bearer operator-only" };
+      expect((await fetch(endpoint, { headers })).status).toBe(200);
+      expect((await fetch(endpoint, { headers: { ...headers, Origin: "https://junctiongenerator.net" } })).status).toBe(403);
       expect((await fetch(`http://127.0.0.1:${handle.port}/unknown`)).status).toBe(404);
     } finally {
       await handle.close();

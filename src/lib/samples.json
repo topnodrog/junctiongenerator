@@ -1,5 +1,5 @@
 {
-  "revision": "56be77b263dab9a5ffa0c043691bfadd8887019e",
+  "revision": "f6b2c3663e4a7fb5eccdefc7a31cb8af97bb2a4a",
   "samples": [
     {
       "title": "Handling checksum errors",
@@ -44,11 +44,11 @@
       "text": "The models may be used only for non-authoritative drafts or summaries made from sanitized, non-secret information. Every output must be checked against the repository and provider documentation."
     },
     {
-      "title": "Reproducing a build",
-      "path": "docs/mainnet/REVIEW_PACK.md",
-      "line": 19,
-      "end": 19,
-      "text": "A mismatch is a finding, not a failure."
+      "title": "Recording a rejected block",
+      "path": "packages/jgc-node/docs/SOLO-SOAK.md",
+      "line": 20,
+      "end": 20,
+      "text": "A rejected block stops the run. Keep that failure."
     },
     {
       "title": "Generating deterministic code",

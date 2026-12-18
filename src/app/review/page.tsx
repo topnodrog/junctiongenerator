@@ -1,4 +1,5 @@
 import Link from "next/link";
+import status from "../../../docs/mainnet/gate-status.json";
 import { archive, experiment, source } from "@/lib/project";
 
 export const metadata = {
@@ -8,6 +9,7 @@ export const metadata = {
 };
 
 export default function Research() {
+  const signed = status.gates.filter(gate => gate.evidenceSatisfied).length;
   return (
     <main className="wrap reading">
       <header className="intro">
@@ -25,7 +27,8 @@ export default function Research() {
         <p>The scores were reproducible for this collection, formula and revision. GitHub hosted the virtual machines under one project. The run says nothing about independent operators, customer demand or search quality.</p>
         <p>The <Link href="/">browser tool</Link> uses a simpler word count to find specific lines. It sends no queries to these machines. Anyone can inspect the scoring rules and run them offline.</p>
         <h2 id="readiness">Experimental network</h2>
-        <p>The experiment also wrote to a private test chain. The <Link href="/testnet">network research</Link> is separate from document search. Mainnet remains blocked. A successful experiment cannot close a launch gate.</p>
+        <p>Mainnet remains blocked. The <Link href="/testnet">test network</Link> recorded the result in an isolated block. This experiment cannot close a launch gate.</p>
+        <p>The published review lists {status.baselineMissingGates.length} open engineering checks. {signed} of {status.gates.length} gates have verified, signed evidence for a release.</p>
         <div className="links"><a href={source + "/docs/mainnet/GATE_CLOSURE_PROTOCOL.md"}>Evidence requirements ↗</a>
           <a href={source + "/docs/mainnet/gate-status.json"}>Published gate record ↗</a>
           <Link href="/blog">Archived field notes →</Link></div>

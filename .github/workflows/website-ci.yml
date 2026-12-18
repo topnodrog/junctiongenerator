@@ -4,6 +4,12 @@ on:
   push:
     paths: &inputs
       - "README.md"
+      - "docs/evidence/**"
+      - "docs/mainnet/gate-status.json"
+      - "packages/jgc-node/docs/*.md"
+      - "docs/mainnet/ASSIGNED_WORK.md"
+      - "docs/LOCAL_MODEL_BENCHMARK.md"
+      - "packages/jg-codegen/README.md"
       - "src/**"
       - "public/**"
       - "worker/**"

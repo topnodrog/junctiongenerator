@@ -90,6 +90,8 @@ describe("pilot evidence collection", () => {
 
     const snapshot = await collectPilotEvidence({
       googleProject: "test-project",
+      seedAUrl: "wss://seed-a.example",
+      seedBUrl: "wss://seed-b.example",
       flyVolumeId: "vol_test",
     }, {
       externalRunnerConnected: true,
@@ -133,6 +135,8 @@ describe("pilot evidence collection", () => {
     };
     const snapshot = await collectPilotEvidence({
       googleProject: "test-project",
+      seedAUrl: "wss://seed-a.example",
+      seedBUrl: "wss://seed-b.example",
       flyVolumeId: "vol_test",
     }, {}, runner, certificateReader, () => new Date("2026-08-13T12:00:00Z"));
 

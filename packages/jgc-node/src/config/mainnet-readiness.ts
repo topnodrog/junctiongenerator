@@ -3,10 +3,8 @@ import { MAINNET_NETWORK } from "./networks.js";
 /**
  * The gates that must be true before a value-bearing JGC mainnet can start.
  *
- * This is intentionally stricter than the testnet readiness checks. A mainnet
- * launcher must call assertMainnetLaunchAllowed() after loading its signed,
- * release-specific readiness record. Keeping this guard in the node package
- * makes an accidental testnet/placeholder launch fail closed.
+ * Baseline flags alone never authorize activation. The release verifier also
+ * requires the signed ledger, actual artifacts, trusted keys and launch record.
  */
 export const MAINNET_GATE_KEYS = [
   "proofSystem",
@@ -22,6 +20,7 @@ export const MAINNET_GATE_KEYS = [
   "soloSoak",
   "independentSecurityReview",
 ] as const;
+Object.freeze(MAINNET_GATE_KEYS);
 
 export type MainnetGateKey = typeof MAINNET_GATE_KEYS[number];
 
@@ -58,12 +57,12 @@ export interface MainnetReadinessRecord {
 export const MAINNET_READINESS: MainnetReadinessRecord = Object.freeze({
   schemaVersion: 1,
   status: "blocked",
-  network: {
+  network: Object.freeze({
     chainId: MAINNET_NETWORK.chainId,
     consensusVersion: MAINNET_NETWORK.consensusVersion,
     proofMode: MAINNET_NETWORK.proofMode,
-  },
-  gates: {
+  }),
+  gates: Object.freeze({
     proofSystem: false,
     postQuantumSecurity: false,
     paymentPrivacy: false,
@@ -78,7 +77,7 @@ export const MAINNET_READINESS: MainnetReadinessRecord = Object.freeze({
     reproducibleArtifacts: false,
     soloSoak: false,
     independentSecurityReview: false,
-  },
+  }),
 });
 
 export interface MainnetPreflightResult {
@@ -135,7 +134,7 @@ export function evaluateMainnetReadiness(value: unknown): MainnetPreflightResult
 }
 
 /**
- * Fail-closed launch guard for a future mainnet launcher.
+ * Check the engineering flags in a release record or in the compiled baseline.
  */
 export function assertMainnetLaunchAllowed(value: unknown = MAINNET_READINESS): void {
   const result = evaluateMainnetReadiness(value);
@@ -143,4 +142,10 @@ export function assertMainnetLaunchAllowed(value: unknown = MAINNET_READINESS): 
     const missing = result.missingGates.join(", ");
     throw new Error(`mainnet launch is blocked; incomplete gates: ${missing || "status is not ready"}`);
   }
+}
+
+/** This build has no reviewed signed-release launcher. Never start from flags alone. */
+export function assertMainnetRuntimeAllowed(): void {
+  assertMainnetLaunchAllowed();
+  throw new Error("mainnet activation requires a reviewed launcher that verifies the signed release evidence");
 }

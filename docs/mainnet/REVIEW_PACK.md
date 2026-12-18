@@ -9,14 +9,25 @@ Pick one:
 ```text
 # A. Reproduce the release (no node needed)
 cd packages/jgc-node
-npm ci
-npm run typecheck
-npm run build
+npm ci --ignore-scripts
 npm run release:check
-npm run gates:status
+npm run release:stage -- --from-head
+npm run release:verify
+node scripts/gate-status.mjs --check-snapshot
+node scripts/mainnet-launch.mjs --assert-blocked
 ```
 
-Post your OS, Node version, commit, `RELEASE-MANIFEST.json` tree digest and archive digest in the **rebuild challenge** issue template. A mismatch is a finding, not a failure.
+Compare the **last** tree digest. The rehearsal uses local files. The second
+stage requires a clean package checkout, reads tracked files from the exact
+commit and recompiles them. V2 manifests require operator-supplied runtime
+peers and never carry a seed list. A working-tree ZIP is refused. For the
+portable runner archive and dependency inventory, follow the [two-build
+comparison](../../.github/workflows/jgc-node-release.yml). This runner is
+separate from the Windows volunteer wallet.
+
+Report the OS family, tool versions, commit and digests in the rebuild
+challenge. Report mismatches too. Omit personal identifiers, paths, network
+addresses, credentials and raw logs.
 
 ```text
 # B. Run a local node (zero value, no external network)

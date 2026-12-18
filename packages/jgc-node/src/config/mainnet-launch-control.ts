@@ -1,4 +1,7 @@
-import { createHash, createPublicKey, sign, verify } from "node:crypto";
+import { createPrivateKey, createPublicKey, sign, verify } from "node:crypto";
+import { canonicalJson, keyFingerprint, sha256Canonical } from "../crypto/signed-json.js";
+import { verifyGateFiles, type GateEvidenceContext } from "./gate-artifacts.js";
+import { CI_ATTEMPT, rebuildDigest, releaseSuites, successfulAttempt, suiteDigest, type VerifiedAttempt } from "./gate-ci.js";
 import {
   MAINNET_GATE_KEYS,
   MAINNET_READINESS,
@@ -20,8 +23,7 @@ import {
  *
  * The readiness booleans in mainnet-readiness.ts say *what* must be true. This
  * module says *how a gate becomes true*: every gate has a fixed list of
- * required artifacts, verification commands and (except for the two checked-in
- * engineering gates) an independent reviewer signature. A value-bearing launch
+ * required artifacts, verification commands and reviewer requirements. A value-bearing launch
  * additionally requires an M-of-N signed, release-specific launch record bound
  * to the evidence ledger, the reviewed proof registry and the compiled chain
  * identity. With no trusted keys and no evidence in the repository, all of
@@ -32,8 +34,9 @@ import {
  */
 
 export const LAUNCH_CONTROL_SCHEMA_VERSION = 1;
-const SHA256 = /^[0-9a-f]{64}$/;
-const COMMIT = /^[0-9a-f]{40}$/;
+export const MIN_GATE_SIGNATURES = 2;
+const SHA256 = /^(?!0{64})[0-9a-f]{64}$/;
+const COMMIT = /^(?!0{40})[0-9a-f]{40}$/;
 const BASE64_ED25519 = /^[A-Za-z0-9+/]{86}==$/;
 
 export type ReviewerRole = "release-signer" | "independent-reviewer";
@@ -125,7 +128,7 @@ export const GATE_EVIDENCE_REQUIREMENTS: Readonly<Record<MainnetGateKey, GateReq
     summary: "Bounded authority, versioned upgrades, budgets and tested emergency recovery.",
     owner: "Protocol lead + independent governance reviewer",
     deliverable: "Governance spec, authority-limit tests, upgrade/recovery drills",
-    requiredArtifacts: ["governance-spec", "governance-tests", "recovery-drill-evidence"],
+    requiredArtifacts: ["governance-spec", "governance-tests", "recovery-drill-evidence", "external-review"],
     verificationCommands: ["npm test -- --runTestsByPath src/tests/governance.test.ts"],
     requiresIndependentReview: true,
   },
@@ -143,7 +146,7 @@ export const GATE_EVIDENCE_REQUIREMENTS: Readonly<Record<MainnetGateKey, GateReq
     summary: "No designated producer; proposer identity bound into headers and enforced by validation/fork choice.",
     owner: "Consensus lead + independent consensus reviewer",
     deliverable: "Enforced proposer schedule, adversarial proposer tests, activation height",
-    requiredArtifacts: ["proposer-spec", "proposer-adversarial-tests", "activation-plan"],
+    requiredArtifacts: ["proposer-spec", "proposer-adversarial-tests", "activation-plan", "external-review"],
     verificationCommands: [
       "npm test -- --runTestsByPath src/tests/proposer.test.ts src/tests/network-identity.test.ts",
     ],
@@ -163,7 +166,7 @@ export const GATE_EVIDENCE_REQUIREMENTS: Readonly<Record<MainnetGateKey, GateReq
     summary: "Specified, tested issuance, fees, bonds, rewards, slashing and activation heights.",
     owner: "Economics + consensus leads + independent economics reviewer",
     deliverable: "Consensus-owned bond ledger, adversarial reward/slash tests, activation spec",
-    requiredArtifacts: ["economics-spec", "bond-adversarial-tests", "activation-plan"],
+    requiredArtifacts: ["economics-spec", "bond-adversarial-tests", "activation-plan", "external-review"],
     verificationCommands: [
       "npm test -- --runTestsByPath src/tests/validator-bonds.test.ts src/tests/emission.test.ts",
     ],
@@ -172,18 +175,18 @@ export const GATE_EVIDENCE_REQUIREMENTS: Readonly<Record<MainnetGateKey, GateReq
   reproducibleArtifacts: {
     summary: "Clean rebuilds produce matching signed binaries, containers, SBOMs and genesis manifests.",
     owner: "Release engineer",
-    deliverable: "Two independent rebuilds with identical digests and signatures",
-    requiredArtifacts: ["release-manifest", "sbom", "independent-rebuild-attestation"],
-    verificationCommands: ["npm run release:check", "npm run release:verify"],
-    requiresIndependentReview: false,
+    deliverable: "Two independent reviewers from different organizations must rebuild and sign the same mainnet archive, manifest and software inventory.",
+    requiredArtifacts: ["release-archive", "release-manifest", "sbom", "independent-rebuild-attestation"],
+    verificationCommands: ["npm run release:check", "npm run release:stage -- --from-head", "npm run release:verify"],
+    requiresIndependentReview: true,
   },
   soloSoak: {
     summary: "Owner-controlled multi-host accelerated and real-cadence rehearsals with immutable evidence.",
     owner: "Operations lead + independent operators",
     deliverable: "Restart, seed-loss, reorg and 72-hour/cadence soak evidence",
-    requiredArtifacts: ["soak-evidence", "restore-drill-evidence", "inventory"],
+    requiredArtifacts: ["soak-evidence", "soak-log", "restore-drill-evidence", "inventory", "external-review"],
     verificationCommands: ["npm run solo-soak -- --blocks 100000 --nodes 5", "npm run gates:status"],
-    requiresIndependentReview: false,
+    requiresIndependentReview: true,
   },
   independentSecurityReview: {
     summary: "External consensus, cryptography, network and economics review with no unresolved high/critical findings.",
@@ -195,40 +198,23 @@ export const GATE_EVIDENCE_REQUIREMENTS: Readonly<Record<MainnetGateKey, GateReq
   },
 });
 
+for (const requirement of Object.values(GATE_EVIDENCE_REQUIREMENTS)) {
+  Object.freeze(requirement.requiredArtifacts);
+  Object.freeze(requirement.verificationCommands);
+  Object.freeze(requirement);
+}
+
 // ── Canonical signing ────────────────────────────────────────────────────────
 
-export function canonicalJson(value: unknown): string {
-  if (value === null) return "null";
-  if (typeof value === "string" || typeof value === "boolean") return JSON.stringify(value);
-  if (typeof value === "number") {
-    if (!Number.isFinite(value)) throw new Error("non-finite number cannot be signed");
-    return JSON.stringify(value);
-  }
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
-  if (typeof value === "object") {
-    const record = value as Record<string, unknown>;
-    return `{${Object.keys(record).sort().map((key) => {
-      if (record[key] === undefined) throw new Error(`undefined field ${key} cannot be signed`);
-      return `${JSON.stringify(key)}:${canonicalJson(record[key])}`;
-    }).join(",")}}`;
-  }
-  throw new Error("unsupported value cannot be signed");
-}
-
-export function sha256Canonical(value: unknown): string {
-  return createHash("sha256").update(canonicalJson(value), "utf8").digest("hex");
-}
-
-export function keyFingerprint(publicKeyPem: string): string {
-  const der = createPublicKey(publicKeyPem).export({ type: "spki", format: "der" });
-  return createHash("sha256").update(der).digest("hex");
-}
+export { canonicalJson, keyFingerprint, sha256Canonical };
 
 export function signPayload<T>(payload: T, privateKeyPem: string, keyId: string): EnvelopeSignature {
+  const key = createPrivateKey(privateKeyPem);
+  if (key.asymmetricKeyType !== "ed25519" || !TRUSTED_KEY_ID.test(keyId)) throw new Error("invalid Ed25519 signer");
   return {
     keyId,
     algorithm: "Ed25519",
-    signature: sign(null, Buffer.from(canonicalJson(payload), "utf8"), privateKeyPem).toString("base64"),
+    signature: sign(null, Buffer.from(canonicalJson(payload), "utf8"), key).toString("base64"),
   };
 }
 
@@ -267,7 +253,8 @@ export function evaluateLaunchPolicy(policy: unknown): PolicyEvaluation {
       const key = entry as Record<string, unknown>;
       let fingerprint = "";
       try {
-        fingerprint = keyFingerprint(String(key.publicKeyPem ?? ""));
+        if (typeof key.publicKeyPem !== "string" || Object.hasOwn(key, "privateKeyPem")) throw Error();
+        fingerprint = keyFingerprint(key.publicKeyPem);
         if (key.fingerprint !== fingerprint) reasons.push(`trustedKeys[${index}] fingerprint does not match its public key`);
       } catch {
         reasons.push(`trustedKeys[${index}] publicKeyPem is not a valid Ed25519 public key`);
@@ -284,8 +271,18 @@ export function evaluateLaunchPolicy(policy: unknown): PolicyEvaluation {
         keyById.set(String(key.keyId), entry as unknown as TrustedKey);
       }
     }
+    if (fingerprints.size < 3) reasons.push("launch policy needs at least three distinct public keys");
+    const organization = (key: TrustedKey) => typeof key.organization === "string" ? key.organization.trim().toLowerCase() : "";
+    const keys = [...keyById.values()];
+    const organizations = new Set(keys.map(organization));
+    const issuers = new Set(keys.filter(key => key.role === "release-signer").map(organization));
+    if (keys.some(key => key.role === "independent-reviewer" && issuers.has(organization(key)))) {
+      reasons.push("independent reviewers cannot belong to a release signing organization");
+    }
+    if (organizations.has("") || organizations.size < 2) reasons.push("at least two verified organizations must be named");
+    if (!issuers.size) reasons.push("launch policy has no release signer");
     if (p.trustedKeys.length < (p.threshold as number)) reasons.push("threshold exceeds the number of trusted keys");
-    const reviewerCount = [...keyById.values()].filter((key) => key.role === "independent-reviewer").length;
+    const reviewerCount = keys.filter((key) => key.role === "independent-reviewer").length;
     if (!reviewerCount) {
       reasons.push("launch policy has no independent reviewer key");
     } else if (reviewerCount < (p.minIndependentReviewers as number)) {
@@ -341,8 +338,8 @@ export function verifyEnvelope(
     }
     const s = raw as Record<string, unknown>;
     const key = policyEval.keyById.get(String(s.keyId ?? ""));
-    if (!key || s.algorithm !== "Ed25519" || typeof s.signature !== "string"
-        || !BASE64_ED25519.test(s.signature)) {
+    if (!key || typeof s.keyId !== "string" || s.algorithm !== "Ed25519" || typeof s.signature !== "string"
+        || !BASE64_ED25519.test(s.signature) || Buffer.from(s.signature, "base64").toString("base64") !== s.signature) {
       reasons.push(`signatures[${index}] is unknown, malformed, or uses the wrong algorithm`);
       continue;
     }
@@ -363,6 +360,11 @@ export function verifyEnvelope(
     signers.push(key);
   }
   const independents = signers.filter((k) => k.role === "independent-reviewer").length;
+  const organizations = signers.map(key => key.organization!.trim().toLowerCase());
+  if (signers.some((key, i) => key.role === "independent-reviewer"
+      && organizations.some((org, j) => i !== j && org === organizations[i]))) {
+    reasons.push("independent reviewers cannot share a signing organization");
+  }
   if (signers.length < minimumSigners) reasons.push(`only ${signers.length} valid signatures; ${minimumSigners} required`);
   const requiredReviewers = Number(minimumIndependentReviewers);
   if (independents < requiredReviewers) {
@@ -388,7 +390,7 @@ export interface GateEvidencePayload {
   readonly summary: string;
   readonly artifacts: readonly GateArtifact[];
   readonly verificationCommands: readonly string[];
-  readonly ciRun?: string;
+  readonly ciRun: string;
   readonly externalReview?: {
     readonly reportSha256: string;
     readonly reviewerKeyIds: readonly string[];
@@ -417,11 +419,20 @@ export interface GateLedgerEvaluation {
   readonly reasons: readonly string[];
 }
 
-export function evaluateGateLedger(
+// Take paths only from our compiled contract, never the submitted record.
+export function requiredTests(gate: MainnetGateKey): string[] {
+  return GATE_EVIDENCE_REQUIREMENTS[gate].verificationCommands
+    .flatMap(command => command.split(" ").filter(arg => arg.startsWith("src/tests/")));
+}
+
+export async function evaluateGateLedger(
   ledger: unknown,
   policyEval: PolicyEvaluation,
   releaseCommit?: string,
-): GateLedgerEvaluation {
+  context: GateEvidenceContext = {},
+): Promise<GateLedgerEvaluation> {
+  const runs = new Map<string, VerifiedAttempt | null>();
+  let suites: Set<string> | undefined;
   const reasons: string[] = [];
   const states = {} as Record<MainnetGateKey, GateEvidenceState>;
   const records = new Map<MainnetGateKey, SignedEnvelope<GateEvidencePayload>>();
@@ -434,7 +445,7 @@ export function evaluateGateLedger(
       reasons.push("gate ledger releaseCommit must be a full 40-character Git commit hash");
     }
     if (releaseCommit && l.releaseCommit !== releaseCommit) reasons.push("gate ledger is bound to a different release commit");
-    if (!Array.isArray(l.records) || l.records.length > 64) reasons.push("gate ledger records are missing or oversized");
+    if (!Array.isArray(l.records) || l.records.length > MAINNET_GATE_KEYS.length) reasons.push("gate ledger records are missing or oversized");
     else for (const raw of l.records) {
       const payload = (raw as Record<string, unknown> | null)?.payload as GateEvidencePayload | undefined;
       if (!payload || !MAINNET_GATE_KEYS.includes(payload.gate)) {
@@ -446,22 +457,29 @@ export function evaluateGateLedger(
     }
   }
 
+  let ledgerSha256 = "";
+  try { ledgerSha256 = sha256Canonical(ledger ?? null); }
+  catch { reasons.push("gate ledger cannot be canonically signed"); }
   for (const gate of MAINNET_GATE_KEYS) {
     const requirement = GATE_EVIDENCE_REQUIREMENTS[gate];
-    const gateReasons: string[] = [];
+    const gateReasons: string[] = reasons.length ? ["gate ledger is invalid"] : [];
     const record = records.get(gate);
     if (!record) {
       gateReasons.push("no signed evidence record");
     } else {
       const p = record.payload;
       if (p.status !== "satisfied") gateReasons.push("evidence status is not satisfied");
+      if (typeof p.summary !== "string" || !p.summary.trim()) gateReasons.push("evidence summary is missing");
+      if (typeof p.ciRun !== "string" || !CI_ATTEMPT.test(p.ciRun)) {
+        gateReasons.push("the exact project CI attempt URL is required");
+      }
       if (typeof p.releaseCommit !== "string" || !COMMIT.test(p.releaseCommit)
           || p.releaseCommit !== l?.releaseCommit || (releaseCommit !== undefined && p.releaseCommit !== releaseCommit)) {
         gateReasons.push("evidence is not bound to this release commit");
       }
       const expected = [...requirement.requiredArtifacts].sort();
       const present = Array.isArray(p.artifacts)
-        ? [...new Set(p.artifacts.map((a) => String(a?.kind ?? "")))].sort()
+        ? p.artifacts.map((a) => typeof a?.kind === "string" ? a.kind : "").sort()
         : [];
       if (JSON.stringify(present) !== JSON.stringify(expected)) {
         gateReasons.push(`artifacts do not match the required set: ${expected.join(", ")}`);
@@ -476,16 +494,18 @@ export function evaluateGateLedger(
         }
       }
       const expectedCommands = [...requirement.verificationCommands].sort();
-      const actualCommands = Array.isArray(p.verificationCommands)
+      const actualCommands = Array.isArray(p.verificationCommands) && p.verificationCommands.every(c => typeof c === "string")
         ? [...p.verificationCommands].sort()
         : [];
       if (JSON.stringify(actualCommands) !== JSON.stringify(expectedCommands)) {
         gateReasons.push("verification commands do not match the gate contract");
       }
-      const envelope = verifyEnvelope(record, policyEval, "jgc-gate-evidence", 1, requirement.requiresIndependentReview);
+      const envelope = verifyEnvelope(record, policyEval, "jgc-gate-evidence", MIN_GATE_SIGNATURES,
+        gate === "reproducibleArtifacts" ? 2 : requirement.requiresIndependentReview);
+      const signingReviewers = envelope.signers.filter(key => key.role === "independent-reviewer").map(key => key.keyId);
       if (!envelope.valid) gateReasons.push(...envelope.reasons);
       if (requirement.requiresIndependentReview) {
-        if (!p.externalReview || !SHA256.test(String(p.externalReview.reportSha256 ?? ""))
+        if (!p.externalReview || typeof p.externalReview.reportSha256 !== "string" || !SHA256.test(p.externalReview.reportSha256)
             || !Array.isArray(p.externalReview.reviewerKeyIds)
             || p.externalReview.reviewerKeyIds.length < 1
             || p.externalReview.findings !== "none-high-or-critical") {
@@ -495,10 +515,29 @@ export function evaluateGateLedger(
           if (namedReviewers.size !== p.externalReview.reviewerKeyIds.length) {
             gateReasons.push("independent review attestation lists a reviewer more than once");
           }
-          const signingReviewers = new Set(envelope.signers.filter((key) => key.role === "independent-reviewer")
-            .map((key) => key.keyId));
-          if (p.externalReview.reviewerKeyIds.some((id) => !signingReviewers.has(id))) {
+          if (p.externalReview.reviewerKeyIds.some((id) => !signingReviewers.includes(id))) {
             gateReasons.push("each named reviewer must provide a valid independent reviewer signature");
+          }
+        }
+      } else if (p.externalReview !== undefined) {
+        gateReasons.push("unexpected external review without a required report file");
+      }
+      if (!gateReasons.length) gateReasons.push(...verifyGateFiles(p, context, policyEval));
+      if (!gateReasons.length) {
+        if (!runs.has(p.ciRun)) runs.set(p.ciRun, await successfulAttempt(p.ciRun, p.releaseCommit));
+        const workflow = runs.get(p.ciRun);
+        const tests = requiredTests(gate);
+        if (!workflow) gateReasons.push("successful project CI for this release was not confirmed");
+        else if (gate === "reproducibleArtifacts"
+            && (workflow.kind !== "release" || workflow.digest !== rebuildDigest(p.artifacts))) {
+          gateReasons.push("the release job must verify the signed archive, manifest and SBOM bytes");
+        } else if (tests.length && workflow.kind !== "node") {
+          gateReasons.push("the cross-platform node suite and strict proof verification must pass");
+        } else if (tests.length) {
+          suites ??= await releaseSuites(p.releaseCommit);
+          if (suiteDigest(suites) !== workflow.digest) gateReasons.push("executed suites differ from the release commit");
+          for (const path of tests) {
+            if (!suites.has(path)) gateReasons.push("test unverified at release commit: " + path);
           }
         }
       }
@@ -512,7 +551,6 @@ export function evaluateGateLedger(
     };
   }
 
-  const ledgerSha256 = sha256Canonical(ledger ?? null);
   const unsatisfied = MAINNET_GATE_KEYS.filter((gate) => !states[gate].evidenceSatisfied);
   if (unsatisfied.length) reasons.push(`unsigned or incomplete evidence for: ${unsatisfied.join(", ")}`);
   return {
@@ -557,23 +595,20 @@ export interface LaunchEvaluation {
   readonly builtInProofRegistry: BuiltInRegistryEvaluation;
 }
 
-export function evaluateLaunchRequest(input: {
+export async function evaluateLaunchRequest(input: GateEvidenceContext & {
   policy: unknown;
   launchRecord: unknown;
   ledger: unknown;
   proofRegistry: unknown;
-  /** SHA-256 independently computed from the release artifact being evaluated. */
-  artifactSha256?: string;
   now?: number;
-}): LaunchEvaluation {
-  const now = input.now ?? Date.now();
+}): Promise<LaunchEvaluation> {
   const reasons: string[] = [];
   const policyEval = evaluateLaunchPolicy(input.policy);
   if (!policyEval.valid) reasons.push(...policyEval.reasons);
 
   const record = input.launchRecord as { payload?: MainnetLaunchPayload } | null;
   const payload = record?.payload;
-  const ledgerEval = evaluateGateLedger(input.ledger, policyEval, payload?.releaseCommit);
+  const ledgerEval = await evaluateGateLedger(input.ledger, policyEval, payload?.releaseCommit, input);
   const proofRegistry = evaluateProofRegistryManifest(input.proofRegistry);
   const builtInProofRegistry = evaluateBuiltInProofRegistry(input.proofRegistry);
   try {
@@ -593,6 +628,7 @@ export function evaluateLaunchRequest(input: {
       policy?.threshold ?? 2, policy?.minIndependentReviewers ?? 1);
     if (!envelope.valid) reasons.push(...envelope.reasons);
     const signatures = envelope.signers.map((key) => key.keyId);
+    if (!envelope.signers.some(key => key.role === "release-signer")) reasons.push("launch record needs a release signer");
 
     if (payload.network?.chainId !== MAINNET_NETWORK.chainId
         || payload.network?.consensusVersion !== MAINNET_NETWORK.consensusVersion
@@ -618,17 +654,18 @@ export function evaluateLaunchRequest(input: {
       reasons.push("launch record is not bound to a reviewed proof registry");
     }
     if (proofRegistry.status !== "reviewed") reasons.push(`proofSystem: ${proofRegistry.reasons.join("; ")}`);
-    const issued = Date.parse(payload.issuedAt ?? "");
-    const expires = Date.parse(payload.expiresAt ?? "");
-    if (!Number.isFinite(issued) || !Number.isFinite(expires) || issued > now || expires <= now) {
+    const now = input.now ?? Date.now();
+    const issued = typeof payload.issuedAt === "string" ? Date.parse(payload.issuedAt) : NaN;
+    const expires = typeof payload.expiresAt === "string" ? Date.parse(payload.expiresAt) : NaN;
+    if (!Number.isFinite(now) || !Number.isFinite(issued) || !Number.isFinite(expires) || issued > now || expires <= now) {
       reasons.push("launch record is missing, not yet valid, or expired");
     }
     if (!payload.activation || payload.activation.valueBearing !== true
-        || !Number.isSafeInteger(payload.activation.earliestActivationHeight)) {
+        || !Number.isSafeInteger(payload.activation.earliestActivationHeight) || payload.activation.earliestActivationHeight < 0) {
       reasons.push("launch record has no explicit value-bearing activation height");
     }
     try {
-      assertMainnetLaunchAllowed(payload.readiness);
+      assertMainnetLaunchAllowed(payload.readiness ?? null);
     } catch (error) {
       reasons.push((error as Error).message);
     }
@@ -656,4 +693,3 @@ export function evaluateLaunchRequest(input: {
     builtInProofRegistry,
   };
 }
-

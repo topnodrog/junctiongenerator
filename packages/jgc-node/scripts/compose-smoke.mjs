@@ -1,14 +1,16 @@
 async function readStatus(url) {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`${url} returned HTTP ${response.status}`);
-  return response.json();
+  const response = await fetch(url, { signal: AbortSignal.timeout(5000), redirect: "error" });
+  if (!response.ok) throw new Error(`Explorer HTTP ${response.status}`);
+  const data = await response.json();
+  if (/1QGC|"participants"|"producer"|"address"|"lastError"/.test(JSON.stringify(data))) {
+    throw new Error("Private fields appeared on a public route");
+  }
+  return data;
 }
 
 async function main() {
   const timeoutMs = Number(process.env.JGC_COMPOSE_SMOKE_TIMEOUT_MS ?? 120_000);
-  // Containers bind 0.0.0.0, where the private /status route is intentionally
-  // disabled. /explorer is the narrow public snapshot and carries network,
-  // height, peerCount and producer status — everything this check needs.
+  // Compare the two validated tips. Producer diagnostics are private.
   const endpoints = {
     producer: process.env.JGC_PRODUCER_STATUS ?? "http://127.0.0.1:7777/explorer",
     backchecker: process.env.JGC_BACKCHECKER_STATUS ?? "http://127.0.0.1:7778/explorer",
@@ -25,14 +27,24 @@ async function main() {
       const sameNetwork = producer.network === "jgtc-testnet-v2" && backchecker.network === producer.network;
       const connected = producer.peerCount >= 1 && backchecker.peerCount >= 1;
       const advanced = producer.height >= 1 && backchecker.height === producer.height;
-      const produced = producer.producer?.producedBlocks >= 1 && producer.producer?.lastError === null;
+      const tip = producer.recentBlocks?.[0];
+      const produced = producer.health === "healthy" && tip?.height === producer.height
+        && tip.contributionCount > 0 && tip.hash === producer.tipHash && /^[0-9a-f]{64}$/.test(tip.hash);
+      const agree = backchecker.tipHash === producer.tipHash && backchecker.recentBlocks?.[0]?.hash === producer.tipHash
+        && producer.issuance?.supplyConserved === true && backchecker.issuance?.supplyConserved === true;
 
-      if (sameNetwork && connected && advanced && produced) {
-        console.log(JSON.stringify({ producer, backchecker }, null, 2));
+      if (sameNetwork && connected && advanced && produced && agree) {
+        for (const endpoint of Object.values(endpoints)) {
+          for (const route of ["/status", "/balance"]) {
+            const result = await fetch(new URL(route, endpoint), { redirect: "error", signal: AbortSignal.timeout(5000) });
+            if (result.status !== 404) throw new Error("Private route is available on a public bind");
+          }
+        }
+        console.log(JSON.stringify({ height: tip.height, hash: tip.hash, receipts: tip.contributionCount }));
         console.log("[compose-smoke] two connected nodes produced and synchronized a block");
         return;
       }
-      lastError = JSON.stringify({ sameNetwork, connected, advanced, produced, producer, backchecker });
+      lastError = JSON.stringify({ sameNetwork, connected, advanced, produced, agree });
     } catch (error) {
       lastError = error instanceof Error ? error.message : String(error);
     }

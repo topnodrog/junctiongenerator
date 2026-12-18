@@ -125,13 +125,17 @@ jobs:
           cache-dependency-path: packages/jgc-node/package-lock.json
       - run: npm ci
       - run: npm run typecheck
-      - run: npm test -- --ci
+      - name: Run all node suites
+        run: npm test -- --ci --json --outputFile="${{ runner.temp }}/jgc-node-tests.json"
       - run: npm run build
+      - name: Check suite coverage
+        id: suites
+        run: node scripts/check-ci-suites.mjs "${{ runner.temp }}/jgc-node-tests.json"
       - name: Gemini monitor review boundaries
         run: node --test deploy/monitor/review.test.mjs
       - name: Participant pause, resume and expiry
         run: node scripts/card-session-smoke.mjs
-      - name: Consensus and genesis vectors
+      - name: Consensus and genesis vectors / ${{ steps.suites.outputs.digest }}
         run: npm test -- --ci --runTestsByPath src/tests/canonical.test.ts src/tests/network-identity.test.ts
       - name: Package the offline Windows wallet
         if: runner.os == 'Windows' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')

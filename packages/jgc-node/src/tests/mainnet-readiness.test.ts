@@ -1,6 +1,7 @@
 import { describe, expect, test } from "@jest/globals";
 import {
   assertMainnetLaunchAllowed,
+  assertMainnetRuntimeAllowed,
   evaluateMainnetReadiness,
   MAINNET_GATE_KEYS,
   MAINNET_READINESS,
@@ -53,6 +54,13 @@ describe("mainnet readiness guard", () => {
     expect(result.ready).toBe(false);
     expect(result.missingGates).toEqual([]);
     expect(() => assertMainnetLaunchAllowed(candidate)).toThrow(/status is not ready/);
+  });
+
+  test("keeps compiled gates immutable and the actual runtime unavailable", () => {
+    expect(Object.isFrozen(MAINNET_READINESS.gates)).toBe(true);
+    expect(Object.isFrozen(MAINNET_READINESS.network)).toBe(true);
+    expect(Object.isFrozen(MAINNET_GATE_KEYS)).toBe(true);
+    expect(() => assertMainnetRuntimeAllowed()).toThrow(/mainnet launch is blocked/);
   });
 
   test("prevents a mainnet-configured node from bypassing the launch guard", () => {

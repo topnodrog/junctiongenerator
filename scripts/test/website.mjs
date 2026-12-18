@@ -1,8 +1,23 @@
 // Exercise the production response, including Next's proxy and generated script tags.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { setTimeout as pause } from "node:timers/promises";
+
+const gates = JSON.parse(readFileSync("docs/mainnet/gate-status.json", "utf8"));
+const work = JSON.parse(readFileSync("docs/evidence/guide-work/guide-results.json", "utf8"));
+const log = readFileSync("docs/evidence/solo-soak.json");
+assert.equal(createHash("sha256").update(log).digest("hex"), "5adbad172446e5266b1cc4676480ab948056a3423444f71bb3ee2e927a715bf3");
+const soak = JSON.parse(log);
+assert.equal(soak.headerClock, "synthetic");
+assert.equal(soak.hosts, 1);
+assert.equal(soak.partition.isolatedPeerCount, 0);
+assert.equal(soak.partition.isolatedNodeHeight, 50000);
+assert.equal(soak.partition.isolatedTipHash, soak.partition.splitHash);
+assert.equal(soak.finalTips.length, 5);
+assert.ok(soak.finalTips.every(t => t.tipHeight === 100000 && t.tipHash === soak.finalTips[0].tipHash));
 
 const listener = createServer();
 await new Promise(resolve => listener.listen(0, "127.0.0.1", resolve));
@@ -46,17 +61,26 @@ try {
   assert.match(home, /node scripts\/search\.mjs backup/);
   assert.match(home, /Decentralized AI computing infrastructure/);
   assert.match(home, /Distributed AI inference remains a research goal/);
-  assert.match(home, /174 scores matched/);
+  assert.ok(home.includes(work.scores + " scores matched"));
+  for (const batch of work.receipts) assert.ok(home.includes(batch.shard + "</strong>" + batch.documents + " guides"));
   assert.match(home, /Cloudflare for security/);
   assert.match(home, /type="file"/);
   assert.match(home, /type="search"/);
   assert.match(home, /STORAGE-RECOVERY\.md#L33-L35/);
   assert.doesNotMatch(home, /mining|faucet|airdrop|wallet|web3/i);
   const review = await page("/review");
-  assert.match(review, /49243071258\/attempts\/1/);
+  for (const page of [home, review]) assert.ok(page.includes("/runs/" + work.run + "/attempts/" + work.attempt));
   assert.match(review, /guide-results\.json/);
   assert.match(review, /Mainnet remains blocked/);
+  const text = review.replaceAll("<!-- -->", "");
+  assert.equal(gates.ready, false);
+  assert.ok(text.includes(gates.baselineMissingGates.length + " open engineering checks"));
+  const signed = gates.gates.filter(gate => gate.evidenceSatisfied).length;
+  assert.ok(text.includes(signed + " of " + gates.gates.length + " gates have verified, signed evidence"));
   const history = await page("/testnet");
+  for (const fact of ["6,049", "synthetic timestamps", "50,000", "100,000", "one computer", "/evidence/solo-soak.json"]) {
+    assert.ok(history.includes(fact), fact);
+  }
   assert.match(history, /deployer wallet is compromised/);
   const map = await (await fetch(base + "/sitemap.xml")).text();
   const paths = [...map.matchAll(/<loc>https:\/\/junctiongenerator\.net(\/[^<]*)<\/loc>/g)].map(m => m[1]);

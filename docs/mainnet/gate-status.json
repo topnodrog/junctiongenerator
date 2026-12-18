@@ -1,11 +1,14 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-06T07:00:35.837Z",
+  "generatedAt": "2026-12-13T22:29:25.708Z",
   "network": "jgc-mainnet-v3",
   "ready": false,
   "policy": {
     "valid": false,
     "reasons": [
+      "launch policy needs at least three distinct public keys",
+      "at least two verified organizations must be named",
+      "launch policy has no release signer",
       "threshold exceeds the number of trusted keys",
       "launch policy has no independent reviewer key"
     ],
@@ -36,6 +39,11 @@
     ]
   },
   "ledgerSha256": "63db4627cc84c1fc050cbcdbe919db8dd665c1efc24668ca446f0ad935b8a9c1",
+  "ledgerReasons": [
+    "gate ledger releaseCommit must be a full 40-character Git commit hash",
+    "unsigned or incomplete evidence for: proofSystem, postQuantumSecurity, paymentPrivacy, usefulServices, governance, deterministicConsensus, permissionlessProduction, peerAuthentication, validatorEconomics, reproducibleArtifacts, soloSoak, independentSecurityReview"
+  ],
+  "minimumGateSignatures": 2,
   "baselineMissingGates": [
     "proofSystem",
     "postQuantumSecurity",
@@ -54,6 +62,7 @@
       "baselineGate": false,
       "evidenceSatisfied": false,
       "reasons": [
+        "gate ledger is invalid",
         "no signed evidence record"
       ],
       "owner": "Cryptography lead + independent ZK reviewers",
@@ -68,6 +77,7 @@
         "npm test -- --runTestsByPath src/tests/proof-registry.test.ts",
         "npm run proof:registry -- --check"
       ],
+      "missingTests": [],
       "requiresIndependentReview": true
     },
     {
@@ -75,6 +85,7 @@
       "baselineGate": false,
       "evidenceSatisfied": false,
       "reasons": [
+        "gate ledger is invalid",
         "no signed evidence record"
       ],
       "owner": "Cryptography lead + independent PQ reviewers",
@@ -89,6 +100,7 @@
         "npm test -- --runTestsByPath src/tests/pq-signatures.test.ts src/tests/pq-zkp.test.ts",
         "npm run pq:evaluate"
       ],
+      "missingTests": [],
       "requiresIndependentReview": true
     },
     {
@@ -96,6 +108,7 @@
       "baselineGate": false,
       "evidenceSatisfied": false,
       "reasons": [
+        "gate ledger is invalid",
         "no signed evidence record"
       ],
       "owner": "Protocol + wallet leads + external privacy reviewers",
@@ -109,6 +122,9 @@
       "verificationCommands": [
         "npm test -- --runTestsByPath src/tests/shielded-payments.test.ts src/tests/wallet-recovery.test.ts"
       ],
+      "missingTests": [
+        "src/tests/shielded-payments.test.ts"
+      ],
       "requiresIndependentReview": true
     },
     {
@@ -116,6 +132,7 @@
       "baselineGate": false,
       "evidenceSatisfied": false,
       "reasons": [
+        "gate ledger is invalid",
         "no signed evidence record"
       ],
       "owner": "Broker + consensus leads",
@@ -129,6 +146,7 @@
         "npm test -- --runTestsByPath src/tests/funded-work.test.ts src/tests/assigned-work.test.ts",
         "npm test -- --runTestsByPath src/tests/reorg.test.ts"
       ],
+      "missingTests": [],
       "requiresIndependentReview": false
     },
     {
@@ -136,6 +154,7 @@
       "baselineGate": false,
       "evidenceSatisfied": false,
       "reasons": [
+        "gate ledger is invalid",
         "no signed evidence record"
       ],
       "owner": "Protocol lead + independent governance reviewer",
@@ -143,10 +162,14 @@
       "requiredArtifacts": [
         "governance-spec",
         "governance-tests",
-        "recovery-drill-evidence"
+        "recovery-drill-evidence",
+        "external-review"
       ],
       "verificationCommands": [
         "npm test -- --runTestsByPath src/tests/governance.test.ts"
+      ],
+      "missingTests": [
+        "src/tests/governance.test.ts"
       ],
       "requiresIndependentReview": true
     },
@@ -155,6 +178,7 @@
       "baselineGate": true,
       "evidenceSatisfied": false,
       "reasons": [
+        "gate ledger is invalid",
         "no signed evidence record"
       ],
       "owner": "Consensus lead",
@@ -166,6 +190,7 @@
       "verificationCommands": [
         "npm test -- --runTestsByPath src/tests/candidate-consensus.test.ts src/tests/canonical.test.ts"
       ],
+      "missingTests": [],
       "requiresIndependentReview": false
     },
     {
@@ -173,6 +198,7 @@
       "baselineGate": false,
       "evidenceSatisfied": false,
       "reasons": [
+        "gate ledger is invalid",
         "no signed evidence record"
       ],
       "owner": "Consensus lead + independent consensus reviewer",
@@ -180,11 +206,13 @@
       "requiredArtifacts": [
         "proposer-spec",
         "proposer-adversarial-tests",
-        "activation-plan"
+        "activation-plan",
+        "external-review"
       ],
       "verificationCommands": [
         "npm test -- --runTestsByPath src/tests/proposer.test.ts src/tests/network-identity.test.ts"
       ],
+      "missingTests": [],
       "requiresIndependentReview": true
     },
     {
@@ -192,6 +220,7 @@
       "baselineGate": true,
       "evidenceSatisfied": false,
       "reasons": [
+        "gate ledger is invalid",
         "no signed evidence record"
       ],
       "owner": "Networking lead",
@@ -203,6 +232,7 @@
       "verificationCommands": [
         "npm test -- --runTestsByPath src/tests/network-authentication.test.ts src/tests/auth-session.test.ts src/tests/transport-bounds.test.ts"
       ],
+      "missingTests": [],
       "requiresIndependentReview": false
     },
     {
@@ -210,6 +240,7 @@
       "baselineGate": false,
       "evidenceSatisfied": false,
       "reasons": [
+        "gate ledger is invalid",
         "no signed evidence record"
       ],
       "owner": "Economics + consensus leads + independent economics reviewer",
@@ -217,11 +248,13 @@
       "requiredArtifacts": [
         "economics-spec",
         "bond-adversarial-tests",
-        "activation-plan"
+        "activation-plan",
+        "external-review"
       ],
       "verificationCommands": [
         "npm test -- --runTestsByPath src/tests/validator-bonds.test.ts src/tests/emission.test.ts"
       ],
+      "missingTests": [],
       "requiresIndependentReview": true
     },
     {
@@ -229,46 +262,55 @@
       "baselineGate": false,
       "evidenceSatisfied": false,
       "reasons": [
+        "gate ledger is invalid",
         "no signed evidence record"
       ],
       "owner": "Release engineer",
-      "deliverable": "Two independent rebuilds with identical digests and signatures",
+      "deliverable": "Two independent reviewers from different organizations must rebuild and sign the same mainnet archive, manifest and software inventory.",
       "requiredArtifacts": [
+        "release-archive",
         "release-manifest",
         "sbom",
         "independent-rebuild-attestation"
       ],
       "verificationCommands": [
         "npm run release:check",
+        "npm run release:stage -- --from-head",
         "npm run release:verify"
       ],
-      "requiresIndependentReview": false
+      "missingTests": [],
+      "requiresIndependentReview": true
     },
     {
       "gate": "soloSoak",
       "baselineGate": false,
       "evidenceSatisfied": false,
       "reasons": [
+        "gate ledger is invalid",
         "no signed evidence record"
       ],
       "owner": "Operations lead + independent operators",
       "deliverable": "Restart, seed-loss, reorg and 72-hour/cadence soak evidence",
       "requiredArtifacts": [
         "soak-evidence",
+        "soak-log",
         "restore-drill-evidence",
-        "inventory"
+        "inventory",
+        "external-review"
       ],
       "verificationCommands": [
         "npm run solo-soak -- --blocks 100000 --nodes 5",
         "npm run gates:status"
       ],
-      "requiresIndependentReview": false
+      "missingTests": [],
+      "requiresIndependentReview": true
     },
     {
       "gate": "independentSecurityReview",
       "baselineGate": false,
       "evidenceSatisfied": false,
       "reasons": [
+        "gate ledger is invalid",
         "no signed evidence record"
       ],
       "owner": "Independent reviewers (not the project owner)",
@@ -282,6 +324,7 @@
       "verificationCommands": [
         "npm run gates:evidence -- --verify"
       ],
+      "missingTests": [],
       "requiresIndependentReview": true
     }
   ],

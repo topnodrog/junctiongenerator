@@ -1,4 +1,5 @@
 import { resolve } from "path";
+import { isIPv4 } from "node:net";
 import { TESTNET_NETWORK } from "./networks.js";
 
 export interface TestnetOptions {
@@ -12,7 +13,7 @@ export interface TestnetOptions {
   produce: boolean;
   participate: boolean;
   blockIntervalSec: number;
-  /** Optional second listener exposing only /healthz, /explorer and /balance. */
+  /** Optional second listener exposing only /healthz and aggregate /explorer. */
   publicApiHost?: string;
   publicApiPort?: number;
   /** Bearer token for private /status routes (never used by the browser panel). */
@@ -83,25 +84,23 @@ function environmentSeeds(raw: string | undefined): string[] {
 export function isLocalPeerHost(hostname: string): boolean {
   const host = hostname.replace(/^\[|\]$/g, "").toLowerCase();
   if (host === "localhost" || host.endsWith(".localhost") || host === "::1") return true;
-  if (!host.includes(".")) return true; // single-label container/service name
+  if (/^[a-z0-9][a-z0-9_-]*$/.test(host)) return true; // container/service name
+  if (!isIPv4(host)) return false;
   if (/^127\./.test(host) || /^10\./.test(host) || /^192\.168\./.test(host)) return true;
   const private172 = host.match(/^172\.(\d+)\./);
   return Boolean(private172 && Number(private172[1]) >= 16 && Number(private172[1]) <= 31);
 }
 
 export function validatePeerUrl(raw: string, name: string): string {
+  if (!/^wss?:\/\/[^/]/i.test(raw.trim()) || /[\s\\?#@]/.test(raw.trim())) {
+    throw new Error(`${name} must be a clean WebSocket URL without credentials, query or fragment`);
+  }
   let url: URL;
   try {
     url = new URL(raw);
   } catch {
     throw new Error(`${name} is not a valid URL`);
   }
-  if (url.protocol !== "wss:" && url.protocol !== "ws:") {
-    throw new Error(`${name} must use wss:// (or ws:// for local/container peers)`);
-  }
-  if (url.username || url.password) throw new Error(`${name} must not contain credentials`);
-  if (url.search || url.hash) throw new Error(`${name} must not contain a query string or fragment`);
-  if (!url.hostname) throw new Error(`${name} has no hostname`);
   if (url.protocol === "ws:" && !isLocalPeerHost(url.hostname)) {
     throw new Error(`${name} uses cleartext ws:// for a public host; use wss://`);
   }
@@ -113,7 +112,7 @@ export function validatePeerUrl(raw: string, name: string): string {
 function validateUrls(urls: string[], name: string): string[] {
   if (urls.length > 32) throw new Error(`${name} supports at most 32 entries`);
   const validated = urls.map((entry) => validatePeerUrl(entry, name));
-  const unique = new Set(validated);
+  const unique = new Set(validated.map(value => new URL(value).href));
   if (unique.size !== validated.length) throw new Error(`${name} contains duplicate entries`);
   return validated;
 }

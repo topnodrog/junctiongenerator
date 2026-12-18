@@ -24,7 +24,7 @@ test("the eight example passages still point to the quoted lines", () => {
 
 test("the CLI and the browser rank the same matches in the same order", () => {
   const hits = search("checksum failure");
-  assert.deepEqual(hits.map(hit => [hit.line, hit.matches.length]), [[33, 2], [28, 2], [21, 1], [19, 1]]);
+  assert.deepEqual(hits.map(hit => [hit.line, hit.matches.length]), [[33, 2], [28, 2], [21, 1], [20, 1]]);
   const run = (...args) => JSON.parse(execFileSync(process.execPath, ["scripts/search.mjs", ...args], { encoding: "utf8" }));
   assert.deepEqual(run("checksum failure"), hits);
   const [match] = run("corrupt checksum", "docs/mainnet/ASSIGNED_WORK.md");
@@ -33,7 +33,7 @@ test("the CLI and the browser rank the same matches in the same order", () => {
 });
 
 test("repetition cannot inflate rank, ties retain input order, punctuation is literal", () => {
-  assert.deepEqual(search("FAILURE, checksum checksum").map(x => x.line), [33, 28, 21, 19]);
+  assert.deepEqual(search("FAILURE, checksum checksum").map(x => x.line), [33, 28, 21, 20]);
   assert.deepEqual(search(".*["), []);
   assert.deepEqual(search("absentword"), []);
   assert.deepEqual(search(""), []);

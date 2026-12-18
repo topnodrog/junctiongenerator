@@ -11,8 +11,8 @@
 		Referrer-Policy "no-referrer"
 	}
 
-	@private path /status /status/* /metrics /metrics/*
-	@publicRead path /healthz /explorer /balance
+	@private path /status /status/* /balance /balance/* /metrics /metrics/*
+	@publicRead path /healthz /explorer
 	@peerSocket {
 		method GET
 		header_regexp Connection (?i)(^|,)\s*upgrade\s*(,|$)

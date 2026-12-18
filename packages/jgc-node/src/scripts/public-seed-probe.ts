@@ -1,65 +1,46 @@
-import { appendFileSync, mkdirSync } from "fs";
-import { dirname, resolve } from "path";
+import { appendFileSync, mkdirSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { parseArgs } from "node:util";
 import WebSocket from "ws";
+import { validatePeerUrl } from "../config/testnet-options.js";
 
-const DEFAULT_SEEDS = [
-  "wss://seed-a.junctiongenerator.net",
-  "wss://jgc-testnet-seed-b.fly.dev",
-];
-
-interface ProbeResult {
-  url: string;
-  reachable: boolean;
-  latencyMs: number;
-  error?: string;
-}
-
-function valueAfter(args: string[], flag: string): string | undefined {
-  const index = args.indexOf(flag);
-  return index >= 0 ? args[index + 1] : undefined;
-}
-
-function probe(url: string, timeoutMs: number): Promise<ProbeResult> {
-  const started = Date.now();
-  return new Promise(resolveProbe => {
-    const ws = new WebSocket(url);
-    let done = false;
-    const finish = (reachable: boolean, error?: string): void => {
-      if (done) return;
-      done = true;
-      clearTimeout(timer);
-      ws.terminate();
-      resolveProbe({ url, reachable, latencyMs: Date.now() - started, ...(error ? { error } : {}) });
-    };
-    const timer = setTimeout(() => finish(false, `timeout after ${timeoutMs}ms`), timeoutMs);
-    ws.once("open", () => finish(true));
-    ws.once("error", error => finish(false, error.message));
-  });
-}
-
-const args = process.argv.slice(2);
-const urls = args
-  .map((arg, index) => arg === "--seed" ? args[index + 1] : undefined)
-  .filter((url): url is string => Boolean(url));
-const timeoutMs = Number(valueAfter(args, "--timeout-ms") ?? "15000");
+const { values } = parseArgs({ options: {
+  seed: { type: "string", multiple: true },
+  "timeout-ms": { type: "string", default: "15000" },
+  append: { type: "string" },
+} });
+const urls = values.seed ?? [];
+if (!urls.length || urls.length > 32) throw new Error("Provide 1 to 32 operator addresses with --seed");
+const timeoutMs = Number(values["timeout-ms"]);
 if (!Number.isInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > 60000) {
   throw new Error("--timeout-ms must be an integer from 1000 to 60000");
 }
+const peers = urls.map(raw => {
+  const url = new URL(validatePeerUrl(raw, "--seed"));
+  if (url.protocol !== "wss:") throw new Error("Public seed checks require WSS");
+  return url.href;
+});
+if (new Set(peers).size !== peers.length) throw new Error("Duplicate seed address");
 
-const capturedAt = new Date().toISOString();
-const results = await Promise.all((urls.length ? urls : DEFAULT_SEEDS).map(url => probe(url, timeoutMs)));
-const evidence = { capturedAt, kind: "public-wss-transport", results };
-
-for (const result of results) {
-  console.log(`${result.reachable ? "PASS" : "FAIL"} ${result.url} (${result.latencyMs} ms)${result.error ? `: ${result.error}` : ""}`);
+function reachable(url: string): Promise<boolean> {
+  return new Promise(done => {
+    const ws = new WebSocket(url, { handshakeTimeout: timeoutMs, maxPayload: 1024, perMessageDeflate: false });
+    ws.once("error", () => done(false));
+    ws.once("open", () => { done(true); ws.terminate(); });
+  });
 }
 
-const append = valueAfter(args, "--append");
-if (append) {
-  const outputPath = resolve(append);
-  mkdirSync(dirname(outputPath), { recursive: true });
-  appendFileSync(outputPath, `${JSON.stringify(evidence)}\n`, "utf8");
-  console.log(`Appended evidence to ${outputPath}`);
+// A successful handshake says nothing about chain identity or synchronization.
+// Keep endpoints, timing details and network errors out of shared evidence.
+const results = await Promise.all(peers.map(reachable));
+const record = JSON.stringify({
+  kind: "public-wss-transport/v2", capturedAt: new Date().toISOString(),
+  attempted: peers.length, reachable: results.filter(Boolean).length,
+});
+console.log(record);
+if (values.append) {
+  const path = resolve(values.append);
+  mkdirSync(dirname(path), { recursive: true });
+  appendFileSync(path, record + "\n", { mode: 0o600 });
 }
-
-process.exitCode = results.every(result => result.reachable) ? 0 : 1;
+if (!results.every(Boolean)) process.exitCode = 1;

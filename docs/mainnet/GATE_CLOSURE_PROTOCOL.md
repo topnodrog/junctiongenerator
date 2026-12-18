@@ -57,14 +57,15 @@ Add a PR containing **only** the public key and metadata (never the private key)
 }
 ```
 
-Rules: `keyId` matches `^[a-z0-9][a-z0-9._-]{2,63}$`; fingerprints are unique; at least one `independent-reviewer` exists; `threshold <= trustedKeys.length`; identity is verified out of band and recorded in the PR discussion. A reviewer must not be the project owner, an employee of the same organization as another signer, or the author of the code they are attesting.
+The [launch plan](LAUNCH_PLAN.md) requires at least three distinct Ed25519 keys across at least two named organizations. Include a release signer and an independent reviewer. A key ID must match `^[a-z0-9][a-z0-9._-]{2,63}$`. Keep the threshold within the number of trusted keys. The verifier checks key type, unique fingerprints and organization labels. Verify real identities, authority and independence out of band. Reviewers must be independent of the owner, authors and other signing organizations. A reviewer may not share an organization with any trusted release signer, even one who sits out a particular vote.
 
 ## 4. Close one gate
 
 ### 4.1 Get the exact contract
 
 ```text
-npm run gates:status | jq '.gates[] | select(.gate=="proofSystem")'
+npm run build
+node scripts/gate-status.mjs | jq '.gates[] | select(.gate=="proofSystem")'
 ```
 
 For `proofSystem` the required artifact kinds are `proof-registry`, `ceremony-transcript`, `verifier-binary`, `external-crypto-review` and the verification commands are `npm test -- --runTestsByPath src/tests/proof-registry.test.ts` and `npm run proof:registry -- --check`.
@@ -91,10 +92,10 @@ Every artifact is a real file with a SHA-256 digest. Example payload (save as `p
     "npm test -- --runTestsByPath src/tests/proof-registry.test.ts",
     "npm run proof:registry -- --check"
   ],
-  "ciRun": "https://github.com/topnodrog/junctiongenerator/actions/runs/<id>",
+  "ciRun": "https://github.com/topnodrog/junctiongenerator/actions/runs/<id>/attempts/<attempt>",
   "externalReview": {
     "reportSha256": "<64 hex>",
-    "reviewerKeyIds": ["external-reviewer-01"],
+    "reviewerKeyIds": ["external-reviewer-01", "external-reviewer-02"],
     "findings": "none-high-or-critical"
   }
 }
@@ -104,8 +105,13 @@ Rules enforced by `evaluateGateLedger()`:
 
 - `artifacts[].kind` set must equal the requirement's set exactly (no extra/missing kinds).
 - `verificationCommands` must equal the requirement's list exactly.
-- All digests are lowercase 64-hex; every artifact has a non-empty path.
-- `releaseCommit` is a full hash and must equal the ledger's commit and the launch record's commit.
+- Stage an immutable archive beside the ledger or supply `--evidence-root <directory>`. Use relative paths with forward slashes. Empty files, links, traversal, repeated kinds, reused bytes within a gate and SHA-256 mismatches fail. Hash the exact stored bytes, including line endings. Each structured JSON artifact has a 2 MiB limit.
+- Supply a nonzero 40-character release commit shared by the ledger, signed records and launch record. A malformed ledger cannot show any accepted gate.
+- Use one complete successful public push or manual dispatch at the signed commit. [Pull-request checkouts can test a merge commit](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request). Partial reruns, skipped required steps, missing job history and mixed commits or attempts fail verification.
+- Use `jgc-node-ci.yml` for every gate that names test suites. Linux, macOS and Windows must each run all tracked suites and the consensus vectors. The same attempt must pass strict Rust/WASM proof admission. Rebuilds need `jgc-node-release.yml`. The soak and independent review can use either workflow alongside their required signed files.
+- `scripts/check-ci-suites.mjs` compares the local Jest report with Git's tracked `src/tests/*.test.ts` files. Each suite must run at least one test and every test must pass. The consensus vector step name carries the SHA-256 of the compact UTF-8 JSON array of sorted package-relative suite paths with forward slashes. The verifier compares that digest across operating systems and against the signed release tree. Keep raw reports private because they contain machine paths.
+- `missingTests` names any required suites missing or empty in the checkout. For signed records the verifier also checks that each named suite exists as a nonempty regular file in the release commit's Git tree. A missing or truncated tree blocks acceptance. Reviewers still inspect the assertions and CI steps and rerun the commands. A suite digest covers which files ran. It cannot judge the quality of a test.
+- Every gate requires at least two distinct trusted signatures. An external review digest must match the actual report file. The proof registry, ceremony transcript, report and both or all named cryptographic reviewers must agree with the release manifest.
 - Each reviewer listed in a gate's `externalReview.reviewerKeyIds` must be a distinct trusted independent reviewer and sign that gate record. The launch policy's `minIndependentReviewers` sets the separate quorum for the final launch record.
 - The whole payload is signed over canonical sorted JSON; a single changed byte invalidates it.
 
@@ -122,7 +128,40 @@ npm run sign:envelope -- \
 
 Put the resulting `{ "payload": ..., "signatures": [...] }` object into `deploy/selfhosted/gate-evidence.json`'s `records` array. Repeat for all 12 gates. Re-run `npm run gates:status`; `evidenceSatisfied` must be `true` for every gate.
 
-A second signer can add a signature with `--append true` (the payload must be canonically identical).
+The next signer adds a signature with `--append true` over the identical canonical payload. Each signer keeps their own key offline. An unsigned declaration, self-review or a successful workflow alone is insufficient.
+
+### 4.4 Check the soak
+
+For `soloSoak`, include a redacted immutable log, inventory, restore and failure drill evidence, an independent report and a structured `soak-evidence` summary. Bind the summary to `kind: "jgc-release-soak/v1"`, the release commit, compiled genesis hash and strict proof mode. Record `headerClock: "wall"`, `acceleratedHosts`, `acceleratedBlocks` and the real-cadence monotonic `elapsedMs`. Acceleration needs at least two hosts and 100,000 blocks.
+
+The `checkpoints` array records increasing settlement boundaries over at least 72 measured hours and three cycles. Each entry contains an observed UTC `at`, `height`, agreed tip `hash`, number of agreeing `hosts` (at least two) and `supplyConserved`. Operators independently check host separation, log continuity, restart, restore, seed loss and reorg recovery before signing. Keep machine identities private. Neither a local simulation nor a synthetic header clock qualifies.
+
+Keep the operator contact list, endpoints and full logs offline. The signed gate record needs four redacted files plus the independent report. Use the field names below and UTC timestamps in `YYYY-MM-DDTHH:mm:ss.sssZ` form. Extra fields in the structured records fail verification.
+
+1. Save the existing `soak-evidence` summary above. At each settlement use the latest observation time among the reporting hosts. Set `elapsedMs` to the shortest measured interval across those hosts. The same group of at least two hosts must share 72 hours from the last host to start through the first host to finish. All hosts must observe each settlement before any observes the next one.
+2. Give each host a fresh offline Ed25519 key for this exercise only. Save `inventory` as a JSON array of its public SPKI PEM strings, one per host. Use independent random keys without machine names, wallet addresses or identifying labels. Reviewers privately check that each corresponds to a different machine.
+3. Save redacted restart, seed-loss, restore and reorganization evidence as `restore-drill-evidence`. Reviewers inspect the actual drills and logs. A digest only binds the reviewed file.
+4. Each host signs its own payload below with `npm run sign:envelope` as in §4.3. Use the public key fingerprint from §3 as `--key-id`. Save the envelopes in inventory order in the JSON array `soak-log`. Each envelope contains one signature. Host keys have no launch authority.
+
+| Host payload field | Required value |
+| --- | --- |
+| `kind` | `jgc-soak-host/v1` |
+| `summarySha256`, `inventorySha256`, `drillsSha256` | SHA-256 of the exact files from steps 1 to 3 |
+| `accelerated` | Agreed final `{height, hash}` from genesis, or `null` for a host that only observed the real-cadence run |
+| `checkpoints` | One observation per settlement, or `[]` for an acceleration-only host |
+
+Each observation records `at`, monotonic `elapsedMs` since the first observation (zero at the start), `height`, `hash`, `utxoAtoms` and `pendingAtoms`. Supply amounts are nonnegative decimal strings in the smallest unit. Their sum must match issuance through that height. At least two different keys must attest to the same accelerated tip. The real-cadence observers must each measure 72 hours or more on both clocks. Keys prove separate signatures. Verifying the hardware, time sources and operational independence still requires outside review.
+
+### 4.5 Check independent rebuilds
+
+For `reproducibleArtifacts`, require a successful `jgc-node-release.yml` attempt for the signed commit. The verifier checks the two Linux builds, byte comparison and extracted runner rehearsal. The rehearsal step name must include the SHA-256 of three lowercase digests in order, one per line with a final LF. They cover the ZIP, the manifest inside it and the CycloneDX inventory. The signed files must reproduce this digest. Collect four files.
+
+1. The `release-archive` must have the same SHA-256 as the artifact presented for launch.
+2. The `release-manifest` must be the V2 inventory for that commit, mainnet chain, genesis and strict proof mode. Recompute the sorted file tree hash. Keep peer addresses out of the package.
+3. The `sbom` must be a nonempty CycloneDX inventory. The component properties `jgc:release:commit` and `jgc:release:manifest:sha256` bind it to the commit and exact manifest bytes.
+4. The `independent-rebuild-attestation` is a JSON object with `kind` equal to `jgc-independent-rebuild/v1`, `releaseCommit` and a `builds` array. Each entry includes `reviewerKeyId`, `artifactSha256`, `manifestSha256` and `sbomSha256`. All three digests must match the supplied files. Use the attestation's digest as `externalReview.reportSha256`.
+
+At least two independent reviewers from distinct organizations must each perform a clean rebuild, check the extracted contents and inventory, and sign the gate envelope. List precisely those key IDs in the attestation and external review. Keep machine and operator details private. The verifier checks the signed identities and digests. Human reviewers must establish actual independence, inspect the archive and confirm that the inventory is complete. The [public testnet comparison](../PUBLIC_WORK.md) carries no mainnet credit.
 
 ## 5. Proof registry gate (special case)
 
@@ -193,10 +232,10 @@ Approval also requires a valid policy, both signature quorums, an unexpired reco
 
 ## 7. CI enforcement and anti-bypass rules
 
-- `.github/workflows/infra-guard.yml` runs `infra-guard.mjs`, monitor tests, `proof-registry-check.mjs --assert-blocked`, `gate-status.mjs` and `mainnet-launch.mjs --assert-blocked` on every change to the kit, launch control or mainnet docs.
+- `.github/workflows/infra-guard.yml` checks the deployment kit, monitor, blocked registry and launch. `node scripts/gate-status.mjs --check-snapshot` compares the public report with the verifier and rejects newly enabled engineering flags without signed evidence. The two earlier engineering milestones receive no signed closure credit. Refresh from `packages/jgc-node` with `node scripts/gate-status.mjs > ../../docs/mainnet/gate-status.json` after building.
 - `.github/workflows/jgc-node-ci.yml` still asserts the exact ten missing gates in `mainnet:preflight`.
 - No gate may be closed by the person who implemented it alone.
 - A consensus change invalidates all evidence for the affected gates: increment the consensus version, re-run the pinned vectors, create a new genesis if before activation, and re-sign.
 - A key compromise removes the key from the policy and re-signs every affected record; old envelopes remain in Git history for audit.
-- Gate evidence and reviewer reports are public. Private key material, wallet keystores and cloud credentials never enter the repository.
+- Publish only sanitized evidence and reports. Remove personal identifiers, private paths, addresses, raw participant logs, keys and credentials before hashing and signing. Provide the private originals only through an authorized review process.
 - If independent reviewers never materialize, the terminal safe state is a **zero-value canary**, not a value-bearing mainnet (see `docs/mainnet/README.md` solo policy).

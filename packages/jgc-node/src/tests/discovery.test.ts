@@ -8,6 +8,7 @@
 import type { NodeConfig, PeerMessage } from "../types/index.js";
 import { MessageType as MT } from "../types/index.js";
 import { JGCNode } from "../network/node.js";
+import { lookupDiscoveredPeer } from "../network/discovery.js";
 import { makeGenesisBlock, makePeer, makeMessage } from "../sim/harness.js";
 
 const SELF = "ws://127.0.0.1:5000";
@@ -26,6 +27,27 @@ function nodeWithPeer(over: Partial<NodeConfig> = {}): { node: JGCNode; sent: Pe
 const types = (sent: PeerMessage[]): MT[] => sent.map(m => m.type as MT);
 
 describe("peer discovery", () => {
+  test("shares only public WSS origins on a named network", async () => {
+    const { node, peerId, sent } = nodeWithPeer({ chainId: "test", advertiseUrl: "wss://seed.example.test/private" });
+    const safe = "wss://seed.example.test";
+    await node.processMessage(peerId, makeMessage(MT.ADDR, { addrs: [null, {}, safe, "ws://127.0.0.1:7003",
+      "wss://127.0.0.1", "wss://intranet", "wss://a.local", "wss://[::1]", safe + "/private",
+      safe + "?secret", safe + "#token", "wss://user:password@a.example.test", "wss://a.example.test:70000"] }));
+    await node.processMessage(peerId, makeMessage(MT.ADDR, { addrs: {} }));
+    await node.processMessage(peerId, makeMessage(MT.GETADDR, {}));
+    expect(node.getDialCandidates()).toEqual([safe]);
+    expect((sent[0]!.payload as { listenUrl?: string }).listenUrl).toBeUndefined();
+    expect(sent.find(m => m.type === MT.ADDR)?.payload).toEqual({ addrs: [safe] });
+  });
+
+  test("refuses local addresses returned by DNS for discovered peers", async () => {
+    for (const host of ["127.0.0.1", "10.20.30.40", "172.16.0.1", "192.168.0.1", "169.254.1.1",
+      "::1", "::ffff:127.0.0.1", "fe80::1", "fc00::1"]) {
+      const error = await new Promise(resolve => lookupDiscoveredPeer(host, { all: true }, err => resolve(err)));
+      expect(error).toBeInstanceOf(Error);
+    }
+  });
+
   test("VERSION advertises listenUrl and triggers a GETADDR", async () => {
     const { node, sent, peerId } = nodeWithPeer({ advertiseUrl: SELF });
     expect((sent[0]!.payload as { listenUrl?: string }).listenUrl).toBe(SELF); // our VERSION self-advertises

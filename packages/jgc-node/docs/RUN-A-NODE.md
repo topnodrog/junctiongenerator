@@ -4,13 +4,10 @@ For the opt-in hardware trial with a 24-word reward wallet, follow the
 [system card and participant soak](SYSTEM-CARD-SOAK.md). The ordinary
 participant flow below uses a separate, file-backed identity.
 
-This guide is for anyone who wants to run the JGTC network: JGC monetary and
-settlement rules with valueless test coins. The
-safest owner-operated default is an outbound-only participant: it contributes
-signed pilot receipts, keeps its own chain data, and does not open an inbound
-peer port on your computer. Each owner participant should also run its own
-recorder, so a Windows update or one offline machine cannot be hidden by a
-shared back-checker.
+Start as an observer to check a seed, sync blocks and restart without a
+wallet. Choose participation only if you agree to put a testnet address and
+signed pilot receipts on the public ledger. Both modes bind peer and status
+ports to loopback by default.
 
 ## Before you start
 
@@ -23,12 +20,10 @@ For a first run on one machine, use the local rehearsal below. To join an
 operator's testnet, ask for at least two independent `wss://` seed URLs.
 The runner has no built-in peers. The Google Cloud and Fly.io pilot is retired.
 
-The runner dials exactly those seeds and retries them while preserving local
-chain data. Plain `ws://` is accepted only for loopback, single-label hostnames
-or private RFC1918 addresses. See
-[`deploy/selfhosted/README.md`](../deploy/selfhosted/README.md) for the current
-provider-neutral seed kit. The old two-seed runbook is
-[archived](../../../docs/PUBLIC_SEED_DEPLOYMENT.md).
+Keep the seed URLs private. Without an advertised address, the launcher dials
+only configured seeds. It does not exchange peer lists. Use `--seed-only` to
+force that behavior. A seed operator still sees incoming network connections.
+Local rehearsals can use `ws://` on loopback, private IPv4 or a container name.
 
 ### Supported setup
 
@@ -65,92 +60,56 @@ Open `.tmp/solo-soak/first-run.json` and check that `partition.exercised`,
 peer recovery using simulated receipts. See the [solo soak guide](SOLO-SOAK.md)
 for longer runs.
 
-### Join an operator's testnet
+### Observe an operator's testnet
 
-Replace both example URLs with addresses from your operator. This command
-works in PowerShell, Command Prompt, and POSIX shells:
-
-```text
-npm run testnet:participate -- --seed wss://seed-a.example.net --seed wss://seed-b.example.org
-```
-
-You can also supply the addresses in the comma-separated `JGC_SEEDS`
-environment variable. The command builds the node and starts it. A successful
-startup prints lines like these:
+Use a trusted operator’s WSS endpoint and checkpoint height and block hash.
+Put the addresses in the comma-separated `JGC_SEEDS` environment variable
+on the test machine. Avoid printing them or including them in screenshots.
+Start with an empty, separate data directory.
 
 ```text
-[testnet] network: jgtc-testnet-v2 (simnet-receipts-v1)
-[testnet] seeds:   wss://seed-a.example.net, wss://seed-b.example.org
-[testnet] role:    participant
+npm run testnet:public -- --seed-only --datadir ./data/observer
 ```
 
-Node status is private: on the default loopback bind use
-`http://127.0.0.1:7777/status`; on a container or public bind use the narrow
-`http://127.0.0.1:7777/explorer` instead (see
-[Network exposure](../README.md#network-exposure)).
+Check `http://127.0.0.1:7777/status` locally. Look for network
+`jgtc-testnet-v2`, role `back-checker` and `participating: false`.
+Check the recent block at the agreed height in `http://127.0.0.1:7777/explorer`
+and compare its full hash. Ask for a recent checkpoint if the old one has
+left the 12-block window. Press `Ctrl+C` to stop.
+Clear `JGC_SEEDS`, restart with the same data directory offline and check
+the saved tip. Stop again, restore `JGC_SEEDS` and confirm reconnection.
+Keep the data and logs private. A peer count or a WSS handshake alone cannot
+establish sync, new work or independent operators.
 
-Leave that terminal open. Press `Ctrl+C` to stop the node cleanly. Its chain
-data remains in `data/testnet` and is reused on the next start.
+For a handshake-only diagnostic, run `npm run public-seed-probe -- --seed WSS_ADDRESS`
+after building. Use an approved endpoint without credentials or personal
+identifiers. The result is aggregate only. The command itself contains the URL.
 
-### Use the pinned closed-beta release
+### Participate by choice
 
-The `jgc-node-v0.1.0` GitHub prerelease is a **historical closed-beta artifact**:
-it embeds the now-retired Google/Fly seed hostnames and must not be used as the
-current runner path. It is referenced here only so old evidence can be
-reproduced. Download its ZIP and `SHA256SUMS.txt`, verify the archive as
-described in the release notes, extract it, then run `npm ci`. For a current
-node, build from this checkout and supply your operator's seed URLs.
-The historical `RELEASE-MANIFEST.json` reports:
+With the same approved `JGC_SEEDS`, run `npm run testnet:participate`.
+The node creates `data/testnet/participant-identity.json`. Keep this file
+private and back it up securely. Never reuse it on a valuable network.
+The participant address and signed pilot receipts are visible on the ledger.
+A simulation receipt records participation in a block slot. It cannot prove
+useful AI computation. See the [replayable guide search](../../../docs/PUBLIC_WORK.md)
+for an example of independently checkable work on public documents.
 
-- `"version": "0.1.0"`;
-- `"network": "jgtc-testnet-v2"`;
-- genesis `da5c0c28e076211e13e75f8cd28fe98f81080dafefc5ad803620961d16ee1d77`;
-- the full release commit used to build the archive.
+There is no premine or spendable genesis allocation. In era zero, 50 valueless
+JGTC accrue per block. Settlement distributes 7,200 JGTC per 144-block epoch.
 
-### Record your participation
-
-The standard owner setup already starts participant mode. To switch an existing
-ordinary validator into participant mode, stop it and rerun the command under
-[Join an operator's testnet](#join-an-operators-testnet) with your seed URLs.
-
-The first run creates `data/testnet/participant-identity.json`, prints its
-`1QGC...` address, and submits one equal-weight signed pilot receipt for each
-new block slot. That address and its receipts are committed to the blockchain;
-at the 144-block epoch boundary, the normal consensus settlement creates and
-distributes valueless JGTC proportionally among recorded participants.
-
-There is no JGTC premine and no genesis-funded faucet. Genesis has zero
-spendable supply. Era 0 accumulates 50 JGTC for each ten-minute block, and the
-settlement creates 7,200 JGTC after 144 blocks. Settlement outputs then follow
-the same coinbase-maturity rule as JGC.
-
-Back up the identity file privately. It establishes control of your testnet
-participation address. Never publish it and never reuse it on a valuable
-network. The receipt proves that this identity joined a block slot; the current
-simulation receipt does **not** prove useful AI computation.
-
-Use the live explorer at
-[junctiongenerator.net/testnet](https://junctiongenerator.net/testnet).
-
-For a closed-beta check-in, send the coordinator only your assigned runner ID,
-role, OS/architecture, Node.js version, release tag and commit, start time, and
-the public `1QGC...` address if you participate. Never send
-`participant-identity.json`, a wallet keystore, private provider output, or raw
-logs containing credentials. The `deploy/ops/closed-beta-checkin.template.json`
-template belongs to the archived Google/Fly closed-beta runbook; it is not part
-of the current provider-neutral onboarding funnel. Use the
-[independent review program](../../../docs/public/JGC_INDEPENDENT_REVIEW_PROGRAM.md)
-and [review pack](../../../docs/mainnet/REVIEW_PACK.md) instead.
-
-On Windows, if PowerShell says that `npm.ps1` cannot be loaded because script
-execution is disabled, use `npm.cmd` wherever this guide invokes `npm`.
+Build from reviewed source with operator-supplied seeds. The historical
+`jgc-node-v0.1.0` prerelease embeds retired endpoints. Leave it archived.
+On Windows, use `npm.cmd` if PowerShell restricts `npm.ps1`.
 
 ### Start automatically on Windows
 
-From `packages/jgc-node`, run:
+Only install a persistent participant if you have a trusted operator’s WSS
+address. Replace the placeholder below with that verified address. The
+installer has no default peers. A temporary observer needs no startup task.
 
 ```text
-npm run windows:install
+npm run windows:install -- -Seeds wss://your-operator.example
 ```
 
 This builds the node with the active supported Node.js executable, registers a
@@ -159,12 +118,8 @@ starts the node now, and creates a branded `JGC Node On-Off` shortcut on the
 desktop. The task runs with normal user permissions and keeps the status and
 peer ports bound to loopback unless you explicitly change the node configuration.
 
-For an owner rehearsal, install the address-bound participant-recorder
-configuration provided by the monitor on every participating computer. Confirm
-the local status address before accepting the configuration: it must be that
-machine's intended `1QGC...` address. A recorder uploads only sanitized status;
-it does not start, stop, or modify the node. Never enroll a machine you suspect
-is compromised—rebuild and independently check it first.
+Keep private status, URLs and raw recorder output on the machine. The retired
+cloud recorder is not part of the current deployment.
 
 Use the desktop shortcut to switch the node off or on. Off disables the task so
 it remains off after a restart; on re-enables automatic startup and launches the
@@ -186,21 +141,23 @@ Look for:
 - `"running": true`
 - `"network": "jgtc-testnet-v2"`
 - `"peerCount": 1` or higher
-- `"role": "participant"`, `"participating": true`, and the intended public
-  `1QGC...` address for an owner participant-recorder
+- `"role": "participant"` and `"participating": true` only if you opted in
 - `"producer": { "enabled": false, ... }`
 
 An ordinary observer can instead run `npm run testnet:public` with the same
 `JGC_SEEDS`; it reports `"role": "back-checker"` and `"participating": false`.
 The status endpoint is loopback-only by default, so neither mode exposes
 private key material. On a non-loopback bind, `/status` is hidden — use
-`/explorer` instead.
+`/explorer` instead. The public response includes recent heights, hashes,
+receipt counts and issuance totals. A contribution key count cannot establish
+the number of people or machines. Keep private status, enrollment files and
+logs local. Peers can see connection metadata and public ledger addresses.
 
-The designated producer targets one block every ten minutes and includes signed
-pilot participation receipts. In the retired pilot a single anchor seed kept
-the chain advancing when no outside participant was online; the current
-provider-neutral design requires at least three independently operated failure
-domains before any production claim.
+To save a filtered snapshot, run `npm run collect-soak-evidence` after building.
+This checks the local explorer by default. For a coordinated remote check use
+`-- --url https://your-seed.example/explorer`. The collector omits endpoints and
+participant lists. It compares reported totals, settlements and epoch progress
+with the local reward schedule. Treat a successful check as one observation.
 
 ## Docker alternative
 
@@ -273,9 +230,9 @@ environment variables documented in the package README.
 
 ## Make a node publicly reachable
 
-The default runner is intentionally outbound-only. Operating a public seed is
-an advanced task: put TLS/WSS on TCP 443 in front of the node, publish an
-`--advertise wss://...` address, keep the status endpoint private, use
+Operating a public seed opts into discovery. Put TLS/WSS on TCP 443 in
+front of the node, publish a dedicated `--advertise wss://seed.example.test`
+origin with no identifying path or query, keep the status endpoint private, use
 persistent storage and backups, and monitor peer health and disk integrity.
 Do not expose raw TCP 19444 or status port 7777 directly to the internet.
 
@@ -287,9 +244,10 @@ Google/Fly pilot record.
 
 ## Get help
 
-When reporting a problem, include your operating system, Node.js version, the
-startup command, and the error text. Do not post wallet keystores, private keys,
-tokens, or environment files.
+Share the reviewed commit, tool versions, aggregate height and block hash
+where requested, and the outcome. Remove names, device identifiers, addresses,
+timestamps tied to participants, paths, keys, seed URLs and raw logs. Never
+share wallet or identity files, recovery words, tokens or environment files.
 
 Open an issue at
 [github.com/topnodrog/junctiongenerator/issues](https://github.com/topnodrog/junctiongenerator/issues).

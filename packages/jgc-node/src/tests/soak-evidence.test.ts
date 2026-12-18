@@ -58,10 +58,35 @@ describe("public soak evidence", () => {
     }));
   });
 
+  test("rejects matching supply totals that violate the local reward schedule", () => {
+    const testNode = node();
+    const snapshot = explorerSnapshot(testNode, new DesignatedBlockProducer(testNode));
+    snapshot.issuance.accountedSupplyJGTC = snapshot.issuance.expectedSupplyJGTC = "51";
+    snapshot.issuance.pendingEmissionJGTC = snapshot.epoch.pendingRewardPoolJGTC = "51";
+    expect(evaluateExplorerEvidence(snapshot).checks).toContainEqual(expect.objectContaining({
+      id: "issuance.conservation", severity: "fail",
+    }));
+  });
+
+  test("binds the epoch, position and genesis to chain height", () => {
+    const testNode = node();
+    const snapshot = explorerSnapshot(testNode, new DesignatedBlockProducer(testNode));
+    snapshot.epoch.index++;
+    expect(evaluateExplorerEvidence(snapshot).status).toBe("fail");
+    snapshot.epoch.index--;
+    snapshot.epoch.blockIndex++;
+    snapshot.epoch.blocksRemaining--;
+    snapshot.epoch.nextSettlementHeight--;
+    snapshot.tipHash = snapshot.recentBlocks[0]!.hash = "a".repeat(64);
+    const failed = evaluateExplorerEvidence(snapshot).checks.filter(check => check.severity === "fail");
+    expect(failed.map(check => check.id)).toEqual(["epoch.progress", "chain.recent-continuity"]);
+  });
+
   test("accepts a freshly reset epoch at a settlement boundary", () => {
     const testNode = node();
     const snapshot = explorerSnapshot(testNode, new DesignatedBlockProducer(testNode));
     snapshot.height = 143;
+    snapshot.epoch.index = 1;
     snapshot.epoch.blockIndex = 0;
     snapshot.epoch.blocksRemaining = 144;
     snapshot.epoch.nextSettlementHeight = 287;
@@ -76,5 +101,18 @@ describe("public soak evidence", () => {
   test("rejects incomplete public responses before recording evidence", () => {
     expect(() => parseExplorerEvidence({ network: TESTNET_NETWORK.chainId }))
       .toThrow("explorer.epoch must be a JSON object");
+  });
+
+  test("persists only aggregate fields and rejects private strings in public slots", () => {
+    const testNode = node();
+    const clean = explorerSnapshot(testNode, new DesignatedBlockProducer(testNode));
+    const snapshot = parseExplorerEvidence({ ...clean, secret: "private",
+      epoch: { ...clean.epoch, participants: ["private"] }, producer: { lastError: "private" },
+      recentBlocks: clean.recentBlocks.map(b => ({ ...b, name: "private" })) });
+    expect(snapshot).toEqual(clean);
+    expect(() => parseExplorerEvidence({ ...snapshot, tipHash: "private" })).toThrow();
+    expect(() => parseExplorerEvidence({ ...snapshot, height: { address: "private" } })).toThrow();
+    snapshot.epoch.recordedParticipationWeight = 12;
+    expect(evaluateExplorerEvidence(snapshot).status).toBe("fail");
   });
 });

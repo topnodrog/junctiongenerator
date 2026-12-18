@@ -41,10 +41,16 @@ jobs:
       - run: npm run build
       - name: Test the portable ZIP and dependency inventory
         run: python scripts/test_release_artifacts.py
-      - name: Stage and verify the source-bound runner
+      - name: Stage from the commit and exclude untracked or stale files
         env:
           JGC_RELEASE_COMMIT: ${{ github.sha }}
-        run: npm run release:stage
+        run: |
+          touch src/untracked-local.txt dist/stale-output.js
+          npm run release:stage
+          bundle=".tmp/release/jgc-node-v$(node -p "require('./package.json').version")"
+          test ! -e "$bundle/src/untracked-local.txt"
+          test ! -e "$bundle/dist/stale-output.js"
+          node -e 'const m = require("./" + process.argv[1] + "/RELEASE-MANIFEST.json"); require("node:assert/strict").equal(m.commit, process.env.GITHUB_SHA)' "$bundle"
       - name: Generate the ZIP and dependency inventory
         run: |
           bundle="jgc-node-v$(node -p "require('./package.json').version")"
@@ -109,7 +115,11 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           unzip -q "$first/$bundle.zip" -d "$RUNNER_TEMP/extracted"
           node scripts/verify-release-bundle.mjs --bundle "$RUNNER_TEMP/extracted/$bundle"
-      - name: Rehearse the extracted runner
+          # Bind the successful rehearsal to the bytes reviewed by the gate signers.
+          digest=$(sha256sum "$first/$bundle.zip" "$RUNNER_TEMP/extracted/$bundle/RELEASE-MANIFEST.json" \
+            "$first/$bundle.cdx.json" | cut -d' ' -f1 | sha256sum | cut -d' ' -f1)
+          echo "evidence=$digest" >> "$GITHUB_OUTPUT"
+      - name: Rehearse the extracted runner / ${{ steps.compare.outputs.evidence }}
         working-directory: packages/jgc-node
         run: |
           bundle="jgc-node-v$(node -p "require('./package.json').version")"

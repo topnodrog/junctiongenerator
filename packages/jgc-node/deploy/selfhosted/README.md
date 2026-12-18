@@ -1,138 +1,84 @@
-# Provider-neutral seed deployment (no Fly.io, no Google Cloud)
+# Run a self-hosted JGTC testnet seed
 
-This is the **active** deployment path as of 2026-11-02. It replaces the retired
-two-provider pilot (`../google`, `../fly`, `../monitor`) with operator-owned
-hardware or VPS hosts. Every operator controls their own DNS, TLS key, data
-volume, backups and monitoring. There is no cloud CLI, instance metadata
-service, IAM role, managed scheduler, hosted object store, hosted model, or
-organization-wide API token.
+Use a Linux host and DNS name under your control. This kit runs the zero-value
+`jgtc-testnet-v2` pilot. It cannot launch mainnet. One operator can rehearse
+the steps. Independent operators must establish their own results.
 
-> This kit runs the **zero-value `jgtc-testnet-v2` pilot only**. It does not
-> launch mainnet. `npm run mainnet:launch` remains fail-closed; see
-> [`docs/mainnet/LAUNCH_PLAN.md`](../../../../docs/mainnet/LAUNCH_PLAN.md).
+## Prepare the host
 
-## 1. Topology and trust boundaries
+Use a reviewed commit, Debian or Ubuntu, Docker with Compose, Bash, Node.js 22
+or 24, `ufw`, `curl` and OpenSSL. Point the hostname at the host. Check the
+existing firewall and preserve administrative access before installation.
+The installer adds rules for ports 80 and 443 and denies direct node ports.
+It does not enable the firewall or remove earlier rules.
 
-| Port | Bind | Exposure | Purpose |
-| --- | --- | --- | --- |
-| 80/TCP | Caddy | public | ACME HTTP-01 only |
-| 443/TCP | Caddy | public | WSS P2P + `/healthz`, `/explorer`, `/balance` |
-| 19444 | node container → host loopback | never public | authenticated P2P WebSocket |
-| 7777 | node container → host loopback | never public | private operator `/status` |
-| 7778 | node container → host loopback | never public | narrow public-read listener |
-
-Caddy accepts WebSocket upgrades at the advertised seed address and forwards
-the public read routes to the node. Plain HTTP requests to `/` and requests to
-private `/status` and `/metrics` paths return `404`.
-
-Minimum recommended topology: three seeds in three failure domains with three
-distinct operators (see `inventory.example.json`). One owner-operated seed is
-fine for a rehearsal; it is **not** decentralization evidence.
-
-## 2. Files
-
-| File | Purpose |
-| --- | --- |
-| `compose.seed.yml` | Node + Caddy, loopback-only node ports, `no-new-privileges`, and only `NET_BIND_SERVICE` for Caddy. |
-| `Caddyfile` | TLS/WSS edge and explicit route allowlist. |
-| `env.example` | Non-secret configuration template (copy to `.env`, git-ignored). |
-| `install.sh` | Host firewall, permissions and Compose startup. |
-| `verify.sh` | Post-deploy TLS, route, CORS and certificate checks; fails closed. |
-| `backup.sh` | Paused-writer volume archive with SHA-256 checksum. |
-| `monitor.mjs` / `monitor.test.mjs` | Dependency-free health/supply checks, no cloud APIs, no model decisions. |
-| `inventory.example.json` | Independent operators, failure domains and `wss://` seed URLs. |
-| `launch-policy.json` | Fail-closed M-of-N Ed25519 launch policy (empty `trustedKeys`). |
-| `gate-evidence.json` | Empty signed gate evidence ledger. |
-| `proof-registry.json` | Placeholder proving-key manifest; must fail `proof-registry-check.mjs` today. |
-
-`mainnet-launch-record.json` is intentionally **absent**. Creating it requires
-independent reviewers and the gate closure protocol.
-
-## 3. Install (each operator)
-
-Prerequisites: a Debian/Ubuntu host you control, Docker + Compose, `ufw`,
-`curl`, `openssl`, a DNS `A`/`AAAA` record you control, and TCP 80/443 reachable.
+| TCP port | Access | Purpose |
+| --- | --- | --- |
+| 80 | Public | HTTP redirect and certificate validation |
+| 443 | Public | Caddy TLS, WebSocket peers, `/healthz` and aggregate `/explorer` |
+| 19444, 7778 | Host loopback | Caddy upstreams for P2P and public reads |
+| 7777 | Container loopback only | Operator status and local balance |
 
 ```text
 cd packages/jgc-node/deploy/selfhosted
 cp env.example .env
-# edit .env: your hostname, ACME email, advertise URL and the other wss:// seeds
 chmod 600 .env
-./install.sh
-./verify.sh
 ```
 
-`install.sh` refuses a missing `.env`, any non-`wss://` seed, and opens only
-80/443. It explicitly denies 19444, 7777 and 7778. It never stores a credential.
+Edit the six plain settings. Use the same DNS name for TLS and the advertised
+`wss://` address. Enter approved bootstrap addresses in `JGC_SEEDS`. Use an
+explicit empty `JGC_SEEDS=` for an isolated first seed. A waiting node at
+genesis supplies no evidence of synchronization or block production. Keep both
+role flags false for an observer. Only the designated testnet producer should
+enable production. No wallet, key or reset setting belongs in this file.
 
-To join as an ordinary runner (not a seed), from `packages/jgc-node`:
+## Start and check
 
-```text
-JGC_SEEDS="wss://seed-a.example.net,wss://seed-b.example.org,wss://seed-c.example.net" \
-  docker compose -f compose.runner.yml up -d --build
-```
+Run `./install.sh` with the permissions needed for Docker and the host firewall.
+Run `./verify.sh` after DNS and certificate issuance. The checks cover network
+identity, genesis, supply flag, WebSocket upgrade, TLS expiry and private routes.
+Repeat from a separate connection to check the public edge. A failed check
+blocks distribution. Keep DNS names, endpoints, logs and operator details private.
 
-## 4. Verify
+Copy `inventory.example.json` to the ignored `inventory.json` for monitoring.
+Use private labels. Run `node monitor.mjs --inventory inventory.json` from a
+separate host. Results follow input order. A host count does not identify
+independent operators. The supply flag comes from the node. The soak collector
+checks the amounts against the reward schedule.
 
-```text
-./verify.sh                      # WSS, health, explorer, /status blocked, CORS, cert expiry
-cp inventory.example.json inventory.json   # replace placeholders with real operators
-node monitor.mjs --inventory inventory.json
-npm run monitor:test             # from packages/jgc-node
-npm run infra:guard              # from packages/jgc-node
-```
+For a coordinated observer check, give the operator the approved WSS URL
+privately and agree on a nonzero checkpoint height and full block hash. Use
+the [observer procedure](../../docs/RUN-A-NODE.md) to check fresh sync, offline
+restart and reconnect. An ordinary observer needs no inbound public ports.
 
-Expected: `PASS` for every `verify.sh` check, `healthy === total` in the monitor,
-and an `ok: true` infra guard. Any failure is a deployment blocker.
+## Back up and restore
 
-## 5. Operations
+Keep the same Compose project name throughout. After a block has been written,
+run `./backup.sh /var/backups/jgc`. The script pauses the running node and
+reads its mounted data through its own image in a network-isolated container.
+It copies only the storage manifest, block log, audit state and any current
+snapshot. The archive excludes wallet and participant identity files, logs
+and older archives. Keep it private, encrypt it for off-host storage and
+manage any key backup separately. A failed backup may leave a partial file.
+Check that the writer resumed.
 
-- **Monitoring:** run `monitor.mjs` from an independent machine on a cron or
-  systemd timer (e.g. every 5 minutes). It polls only `/healthz` and
-  `/explorer`, checks the chain ID and `supplyConserved`, and writes local JSON.
-  It never pauses anything, never calls a model, and never mutates state.
-- **Backups:** `./backup.sh /var/backups/jgc` pauses the writer, archives the
-  named volume, writes a SHA-256 checksum and unpauses. Store the archive
-  off-host and rehearse a restore before relying on it. Verify the chain ID,
-  genesis hash and reset marker after restore.
-- **Upgrades:** pin the reviewed commit, deploy the back-checkers first, verify
-  height agreement and genesis, then the producer (pilot only). Keep the previous
-  image and a verified backup until the new release is stable.
-- **Rotation:** rotate TLS keys through ACME, reviewer keys through
-  `launch-policy.json`, and any `JGC_STATUS_TOKEN` out of band. No credential is
-  stored in Git, Compose environment files committed to Git, or container images.
-- **Cost control:** fixed host count in `inventory.json`, per-provider billing
-  alerts, and monthly invoice review. No cloud organization token is needed.
-- **Teardown:** delete the app/VM, then separately inventory and delete disks,
-  volumes, snapshots, reserved IPs and DNS records. Cloud teardown often leaves
-  billable resources behind; here each operator can verify their own host.
+1. Record a trusted height and hash. In the new backup directory, run
+   `sha256sum -c SHA256SUMS` against the original checksum.
+2. Extract the verified archive into a new empty directory on an isolated host.
+   Never overwrite the live data or supply a reset token.
+3. Run the same reviewed node version offline with the restored directory.
+   Check the network, genesis, full tip hash and height before reconnecting.
+   Retain the prior image and backup until the replacement passes.
+4. For a disposable rehearsal, run `npm ci --ignore-scripts`, `npm run build`
+   and `node --test scripts/check-seed-backup.test.mjs` from `packages/jgc-node`
+   on Linux with Docker. This uses a separate volume and a signed test block.
 
-## 6. Migration away from the legacy pilot
+## Launch evidence
 
-1. Publish the new `wss://` seed list and a deprecation notice.
-2. Stand up B and C with independent operators; verify TLS, genesis, peer auth,
-   supply conservation and backups.
-3. Repoint `seed-a.junctiongenerator.net` DNS to the owner-controlled host.
-4. From an external runner, verify joining with only the new seeds works.
-5. Archive the old volumes/snapshots, delete the old app/VM/addresses/disks, and
-   confirm no recurring charges.
-6. Record the migration as `soloSoak` / `reproducibleArtifacts` evidence.
-
-The retired scheduled Fly cost-guard workflow has been removed. Legacy provider
-directories remain in the repository for historical audit only;
-`scripts/infra-guard.mjs` fails CI if their CLIs, hostnames or credentials
-appear in this active kit.
-
-## 7. Security invariants
-
-1. `/status` is never public. Private status stays on loopback; a token is
-   required if an operator deliberately exposes it.
-2. All public seeds use `wss://`; cleartext `ws://` is accepted only for
-   loopback, RFC 1918 or single-label container names.
-3. CORS origins are exactly allowlisted; arbitrary origins and PNA preflights
-   are rejected.
-4. No secret, wallet keystore, private key or cloud credential is committed.
-5. The deployment kit contains no Fly.io or Google Cloud service, CLI, metadata
-   endpoint, IAM binding or credential (checked in CI).
-6. No command in this directory activates a value-bearing network. Mainnet
-   readiness is verified separately by `npm run mainnet:launch`.
+Upgrades, reachability and backups do not close a gate. Follow the
+[closure protocol](../../../../docs/mainnet/GATE_CLOSURE_PROTOCOL.md) for
+release-specific records, independent review, signed builds and multi-host
+soak evidence. Never post the private inventory or backup. The empty reviewer
+policy and evidence ledger, placeholder proof registry and absent launch record
+keep mainnet blocked. Run `npm run infra:guard` from `packages/jgc-node` to
+check the active kit for disallowed infrastructure dependencies.

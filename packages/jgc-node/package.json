@@ -61,8 +61,6 @@
     "node-status": "node dist/scripts/node-status-server.js",
     "windows:install": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/windows/Install-JgcNodeStartup.ps1",
     "windows:uninstall": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/windows/Uninstall-JgcNodeStartup.ps1",
-    "fly-cost-guard": "node dist/scripts/fly-cost-guard.js",
-    "collect-pilot-evidence": "node dist/scripts/collect-pilot-evidence.js",
     "collect-soak-evidence": "node dist/scripts/collect-soak-evidence.js",
     "pilot-readiness": "node dist/scripts/pilot-readiness.js",
     "public-seed-probe": "node dist/scripts/public-seed-probe.js",
@@ -83,17 +81,17 @@
     "ws": "8.23.1"
   },
   "devDependencies": {
-    "@jest/globals": "^29.7.0",
-    "@types/jest": "^29.5.14",
+    "@jest/globals": "^30.5.2",
+    "@types/jest": "^30.0.0",
     "@types/node": "^20.14.0",
     "@types/ws": "^8.5.10",
-    "jest": "^29.7.0",
-    "ts-jest": "^29.1.4",
+    "jest": "^30.5.2",
+    "ts-jest": "^29.4.15",
     "typescript": "^5.4.5"
   },
   "overrides": {
-    "brace-expansion": "1.1.21",
-    "js-yaml": "3.15.2",
+    "glob": "14.0.9",
+    "minimatch": "11.0.13",
     "ethers": {
       "ws": "$ws"
     }
@@ -123,8 +121,7 @@
       "^.+\\.ts$": [
         "ts-jest",
         {
-          "useESM": true,
-          "isolatedModules": true
+          "useESM": true
         }
       ]
     }
