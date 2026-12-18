@@ -4,11 +4,12 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
+import { isDeepStrictEqual as same } from "node:util";
 import { executeVectorDot } from "../dist/broker/assigned-work.js";
 import { sha256Canonical as digest } from "../dist/config/mainnet-launch-control.js";
 import { createNetworkGenesis, TESTNET_NETWORK as network } from "../dist/config/networks.js";
 import { decodeDifficultyBits } from "../dist/consensus/emission.js";
-import { pqAddressFromPublicKey, pqGenerateKeyPair } from "../dist/crypto/pq-signatures.js";
+import { pqAddressFromPublicKey, pqGenerateKeyPair, PQ_SIZES } from "../dist/crypto/pq-signatures.js";
 import { setQuantumVerifierMode } from "../dist/crypto/pq.js";
 import { generateContribution } from "../dist/miner/miner.js";
 import { JGCNode } from "../dist/network/node.js";
@@ -24,17 +25,18 @@ const topics = {
   release: "gate closure evidence ledger release",
 };
 const root = fileURLToPath(new URL("../../../", import.meta.url));
-const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 512 * 1024 });
+const git = (...args) => execFileSync("git", ["--no-replace-objects", ...args], { cwd: root, encoding: "utf8", maxBuffer: 512 * 1024 });
 const genesis = createNetworkGenesis(network);
 const weight = Math.ceil(decodeDifficultyBits(genesis.header.difficultyBits) / 2);
 const circuit = "PQ_CIRCUIT_COMMERCIAL_V1";
 
 // Read tracked public markdown from the commit, never the working directory.
 export function score({ commit, run, attempt }, shard) {
-  assert.match(commit, /^(?!0{40})[0-9a-f]{40}$/);
+  assert.ok(/^(?!0{40})[0-9a-f]{40}$/.test(commit), "invalid revision");
+  assert.ok(/^[1-9]\d{0,18}$/.test(run) && /^[1-9]\d{0,5}$/.test(attempt), "invalid run");
   assert.ok(Object.hasOwn(roots, shard));
-  const files = git("ls-tree", "--name-only", commit + ":" + roots[shard])
-    .split("\n").filter(name => /^[A-Z0-9_-]+\.md$/.test(name)).sort();
+  const files = git("ls-tree", "-z", commit + ":" + roots[shard]).split("\0")
+    .map(row => /^100(?:644|755) blob [0-9a-f]{40}\t([A-Z0-9_-]+\.md)$/.exec(row)?.[1]).filter(Boolean).sort();
   assert.ok(files.length > 0 && files.length <= 128);
   const documents = files.map(name => {
     const path = roots[shard] + "/" + name;
@@ -64,6 +66,40 @@ export function signBatch(batch) {
   return { batch, publicKey, proof, signature };
 }
 
+// Never put rejected values in Actions logs. The embedded proof is JSON too.
+function parse(text) {
+  try { return JSON.parse(text); } catch { throw new Error("invalid public JSON"); }
+}
+function hex(value, bytes) {
+  return typeof value === "string" && value.length === bytes * 2 && /^[0-9a-f]+$/.test(value);
+}
+export function checkPublicReceipt(result, expected) {
+  const { batch, publicKey, signature, proof } = result;
+  assert.ok(same(batch, expected), "guide scores did not reproduce");
+  const { commit, run, attempt, shard, documents } = batch;
+  assert.ok(same(batch, { kind: "jg-guide-search/v1", commit, run, attempt, shard, topics,
+    documents: documents.map(({ path, source, scores }) => ({ path, source, scores })),
+  }), "unexpected batch fields");
+  assert.ok(hex(publicKey, PQ_SIZES.publicKey) && hex(signature, PQ_SIZES.signature), "invalid signer");
+  const taskCommitment = digest(expected);
+  const { computeStartedAt, proofBytes } = proof;
+  assert.ok(typeof computeStartedAt === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(computeStartedAt),
+    "invalid receipt time");
+  const { witnessRoot, queries } = parse(proofBytes);
+  assert.ok(hex(witnessRoot, 32) && Array.isArray(queries) && queries.length === 16, "invalid simulation receipt");
+  const openings = queries.map(({ index, leaf, path }) => {
+    assert.ok(Number.isInteger(index) && index >= 0 && index < 32 && hex(leaf, 32)
+      && Array.isArray(path) && path.length === 5 && path.every(h => hex(h, 32)), "invalid opening");
+    return { index, leaf, path };
+  });
+  const encoded = JSON.stringify({ scheme: "PQ-HASH-IOP-v1", circuitId: circuit, outputCommitment: taskCommitment,
+    witnessRoot, tflopsWeight: weight, queries: openings });
+  assert.ok(same(result, { batch, publicKey, signature, proof: {
+    taskCommitment, proofBytes: encoded, circuitId: circuit, tflopsWeight: weight, computeStartedAt,
+    publicInputs: [taskCommitment, String(weight), "0"], taskType: ComputeTaskType.COMMERCIAL,
+  } }), "unexpected public receipt fields");
+}
+
 function isolatedNode(dataDir) {
   setQuantumVerifierMode("simnet");
   return new JGCNode({
@@ -74,16 +110,13 @@ function isolatedNode(dataDir) {
 
 export async function combine(context, results, node = isolatedNode(), timestamp) {
   const shards = Object.keys(roots);
-  assert.equal(results.length, shards.length);
+  assert.ok(results.length === shards.length, "two batches required");
+  assert.ok(results[0].publicKey !== results[1].publicKey, "distinct signing keys required");
   const documents = [];
   const receipts = [];
   for (const [index, shard] of shards.entries()) {
     const { batch, publicKey, proof, signature } = results[index];
-    assert.deepEqual(batch, score(context, shard), "guide scores did not reproduce");
-    assert.equal(proof.taskCommitment, digest(batch));
-    assert.equal(proof.tflopsWeight, weight);
-    assert.equal(proof.circuitId, circuit);
-    assert.equal(proof.taskType, ComputeTaskType.COMMERCIAL);
+    checkPublicReceipt(results[index], score(context, shard));
     const receipt = { proof, signature, publicKey, minerAddress: pqAddressFromPublicKey(publicKey) };
     const admission = await node.broadcastComputeProof(receipt);
     assert.ok(admission.ok, "signed receipt rejected");
@@ -110,8 +143,6 @@ export async function combine(context, results, node = isolatedNode(), timestamp
 function runContext() {
   const { GITHUB_SHA: commit, GITHUB_RUN_ID: run, GITHUB_RUN_ATTEMPT: attempt } = process.env;
   assert.equal(git("rev-parse", "HEAD").trim(), commit);
-  assert.match(run, /^[1-9]\d{0,18}$/);
-  assert.match(attempt, /^[1-9]\d{0,5}$/);
   return { commit, run, attempt };
 }
 
@@ -119,7 +150,10 @@ const directory = ".tmp/guide-work/";
 function read(name) {
   const path = directory + name + ".json";
   assert.ok(statSync(path).size <= 128 * 1024);
-  return JSON.parse(readFileSync(path, "utf8"));
+  const raw = readFileSync(path, "utf8");
+  const value = parse(raw);
+  if (name !== "guide-results") assert.ok(JSON.stringify(value) === raw, "noncanonical receipt file");
+  return value;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -128,23 +162,32 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   mkdirSync(directory, { recursive: true });
   if (process.argv[2] === "score") {
     assert.equal(process.platform, os === "Windows" ? "win32" : "linux");
-    const result = signBatch(score(context, os));
+    const batch = score(context, os);
+    const result = signBatch(batch);
+    checkPublicReceipt(result, batch);
     writeFileSync(directory + os + ".json", JSON.stringify(result), { flag: "wx" });
-    console.log(os, result.batch.documents.length, "guides", digest(result.batch));
+    appendFileSync(process.env.GITHUB_OUTPUT, "digest=" + digest(result) + "\n");
+    console.log(os, batch.documents.length, "guides", digest(batch));
   } else if (process.argv[2] === "verify") {
     const report = read("guide-results");
-    assert.equal(digest(report), process.env.RESULT_DIGEST);
+    assert.ok(digest(report) === process.env.RESULT_DIGEST, "report digest mismatch");
     const storage = mkdtempSync(directory + "restart-");
     const replay = await combine(context, Object.keys(roots).map(read), isolatedNode(storage), report.isolatedTestnet.timestamp);
-    assert.deepEqual(replay, report);
+    assert.ok(same(replay, report), "report did not reproduce");
     assert.equal(isolatedNode(storage).getChainInfo().tipHash, report.isolatedTestnet.hash);
+    const links = Object.entries(report.guides).map(([topic, path]) =>
+      "- " + topic + " · [" + path.split("/").at(-1) + "](https://github.com/topnodrog/junctiongenerator/blob/" + context.commit + "/" + path + ")");
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY, [
+      "## Six questions, six public guides", "",
+      report.receipts.map(r => r.shard + " ranked " + r.documents).join(" · ") + " · " + report.scores + " scores matched.",
+      "", ...links, "", "GitHub hosted the jobs for one project. Both test receipts survived an isolated block replay and restart. No payments or launch approval.",
+    ].join("\n") + "\n");
     console.log("Restart verified", report.isolatedTestnet.hash);
   } else {
     assert.equal(process.argv[2], "combine");
     const report = await combine(context, Object.keys(roots).map(read));
     const json = JSON.stringify(report, null, 2);
     writeFileSync(directory + "guide-results.json", json + "\n", { flag: "wx" });
-    appendFileSync(process.env.GITHUB_STEP_SUMMARY, "## Public guide search\n\nRecomputed both batches. Isolated JGTC block only. No payments or gate changes.\n\n```json\n" + json + "\n```\n");
     appendFileSync(process.env.GITHUB_OUTPUT, "digest=" + digest(report) + "\n");
     console.log(json);
   }
