@@ -1,10 +1,11 @@
 import { fork, type ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
+import { setTimeout as wait } from "node:timers/promises";
 import type { enroll } from "./system-card.js";
 
 export type Enrollment = Awaited<ReturnType<typeof enroll>>;
@@ -21,6 +22,18 @@ export function pauseReason(settings: PauseSettings, localTime: Date): string | 
     if (offset < 240) return "Daily four-hour break";
   }
   return null;
+}
+
+/** Windows readers can briefly prevent atomic replacement of the session view. */
+export async function replaceSessionStatus(replace: () => void, platform = process.platform): Promise<void> {
+  for (let attempt = 0; ; attempt++) {
+    try { replace(); return; }
+    catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (platform !== "win32" || attempt >= 3 || (code !== "EPERM" && code !== "EBUSY")) throw error;
+      await wait(10 * 2 ** attempt);
+    }
+  }
 }
 
 /** The small controller keeps signed consent in memory. Pausing exits the entire worker node. */
@@ -42,10 +55,21 @@ export async function superviseCard(directory: string, argv: string[], enrollmen
   let reason: string | null = null;
   let ending = "";
   let timer: NodeJS.Timeout;
+  // Keep writes ordered without delaying pause, disconnect or the original expiry.
+  let writes = Promise.resolve();
+  let finalizing = false;
   function publish(state: string): void {
-    writeFileSync(view + ".tmp", JSON.stringify({ state, reason, tip, endsAt, pid: process.pid,
-      cardId: enrollment.id, updatedAt: Date.now() }), { mode: 0o600 });
-    renameSync(view + ".tmp", view);
+    const data = JSON.stringify({ state, reason, tip, endsAt, pid: process.pid,
+      cardId: enrollment.id, updatedAt: Date.now() });
+    writes = writes.then(async () => {
+      writeFileSync(view + ".tmp", data, { mode: 0o600 });
+      await replaceSessionStatus(() => renameSync(view + ".tmp", view));
+    }).catch((error: NodeJS.ErrnoException) => {
+      try { unlinkSync(view + ".tmp"); } catch { /* Missing or still locked. */ }
+      console.error("Could not save session status", error.code ?? "write failed");
+      process.exitCode = 1;
+      if (!ending) end("Error");
+    });
   }
   function end(message: string): void {
     ending ||= message;
@@ -54,8 +78,10 @@ export async function superviseCard(directory: string, argv: string[], enrollmen
       if (worker.connected) worker.disconnect();
       return;
     }
-    try { publish(ending); } catch (error) { console.error("Could not save final session status", error); }
-    lock.close();
+    if (finalizing) return;
+    finalizing = true;
+    publish(ending);
+    void writes.then(() => lock.close());
   }
   function tick(): void {
     if (ending) return;
