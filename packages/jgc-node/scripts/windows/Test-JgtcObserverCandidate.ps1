@@ -48,7 +48,7 @@ socket.on("message", data => {
     }
 }
 # Only numeric, live, fully acknowledged outbound peers can satisfy an online phase.
-function Test-ObserverStatus($Status, [int]$ExpectedPeers) {
+function Test-ObserverStatus($Status, [int]$ExpectedPeers, [int]$Height, [string]$BlockHash) {
     if ($null -eq $Status.verifiedOutboundPeerCount) { throw 'This build cannot verify outbound handshakes' }
     foreach ($n in $Status.peerCount, $Status.verifiedOutboundPeerCount, $Status.height, $Status.uptimeSec) {
         if (($n -isnot [int] -and $n -isnot [long]) -or $n -lt 0) { throw 'Invalid observer counters' }
@@ -58,7 +58,12 @@ function Test-ObserverStatus($Status, [int]$ExpectedPeers) {
     if ($Status.role -cne 'back-checker' -or !$true.Equals($Status.running) -or
         !$false.Equals($Status.participating) -or !$false.Equals($Status.producer.enabled) -or
         !$Status.PSObject.Properties['address'] -or $null -ne $Status.address) { throw 'Unexpected observer role' }
-    return $Status.verifiedOutboundPeerCount -eq $ExpectedPeers
+    if ($Status.verifiedOutboundPeerCount -ne $ExpectedPeers -or $Status.height -lt $Height) { return $false }
+    $block = $Status.checkpoint
+    if (($block.height -isnot [int] -and $block.height -isnot [long]) -or $block.height -ne $Height -or
+        $block.hash -isnot [string] -or $block.hash -ne $BlockHash) { throw 'Checkpoint mismatch' }
+    if (!$true.Equals($block.supplyConserved)) { throw 'Supply check failed' }
+    return $true
 }
 function Test-Launch([string]$Phase, [bool]$Online, [int]$TimeoutSeconds) {
     # A busy observer can miss a local poll. Retry only the read, within the original phase deadline.
@@ -116,21 +121,17 @@ function Test-Launch([string]$Phase, [bool]$Online, [int]$TimeoutSeconds) {
                 }
             }
             if ($statusUrl) {
-                $status = Read-ObserverSnapshot 'status' 10
-                $ready = Test-ObserverStatus $status $expectedPeers
+                $status = Read-ObserverSnapshot "status?checkpoint=$Height" 10
+                $ready = Test-ObserverStatus $status $expectedPeers $Height $BlockHash
                 $bucket = [Math]::Floor($status.height / 500)
                 if ($bucket -ne $lastBucket -or $lastPeers -ne $status.peerCount) {
                     Write-Output "$Phase reached height $($status.height) with $($status.peerCount) peer(s)"
                     $lastBucket = $bucket
                     $lastPeers = $status.peerCount
                 }
-                if ($Online -and $ready) { $connected = $true }
+                if ($Online -and $status.verifiedOutboundPeerCount -gt 0) { $connected = $true }
                 if ($Online -and !$connected -and $status.uptimeSec -ge 120) { break }
-                if ($ready -and $status.height -ge $Height) {
-                    $explorer = Read-ObserverSnapshot 'explorer' 15
-                    if ($explorer.network -cne $status.network -or $explorer.height -lt $Height -or
-                        $explorer.peerCount -ne $expectedPeers -or !$true.Equals($explorer.issuance.supplyConserved)) { throw 'Explorer consistency check failed' }
-                    if (-not ($explorer.recentBlocks | Where-Object { $_.height -eq $Height -and $_.hash -eq $BlockHash })) { throw 'Checkpoint mismatch' }
+                if ($ready) {
                     if (Select-String -Quiet -LiteralPath (Join-Path $testRoot 'observer-errors.log') -Pattern 'Peer guard rejected') { throw 'Peer guard rejected the coordinated seed' }
                     Write-Output "$Phase confirmed checkpoint $Height $BlockHash with $expectedPeers configured seed(s) and $expectedPeers peer(s). Verified outbound handshakes $($status.verifiedOutboundPeerCount)."
                     return

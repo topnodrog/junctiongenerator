@@ -119,8 +119,10 @@ async function main(): Promise<void> {
     links = argv.includes("--seed-only")
       ? connectToPeers(node, opts.seeds)
       : maintainPeers(node, opts.seeds, { maxOutbound: 8 });
-    status = await startStatusServer((): NodeStatus => {
+    status = await startStatusServer((checkpointHeight): NodeStatus => {
+      // No await between the peer count, active-chain lookup and supply check.
       const chain = node.getChainInfo();
+      const block = checkpointHeight === undefined ? null : node.getBlockAtHeight(checkpointHeight);
       const producerStatus = producer.getStatus();
       return {
         running: true,
@@ -131,6 +133,11 @@ async function main(): Promise<void> {
         height: chain.tipHeight,
         peerCount: chain.peerCount,
         verifiedOutboundPeerCount: node.verifiedOutboundPeerCount(),
+        checkpoint: block ? {
+          height: block.header.height,
+          hash: hashBlockHeader(block.header),
+          supplyConserved: explorerApi.explorer().issuance.supplyConserved,
+        } : undefined,
         chain: true,
         address: participant?.address ?? null,
         label: null,
