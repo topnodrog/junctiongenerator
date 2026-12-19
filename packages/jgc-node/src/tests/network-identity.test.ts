@@ -119,7 +119,38 @@ describe("public-testnet compatibility handshake", () => {
     expect(mismatchPeer.sent.some(message => message.type === MT.GETHEADERS)).toBe(false);
   });
 
-  test("accepts an exact identity and completes the handshake", async () => {
+  test("counts only live outbound connections after a matching VERSION and VERACK", async () => {
+    const node = new JGCNode(testnetConfig(), createNetworkGenesis(TESTNET_NETWORK));
+    const { conn } = makePeer("out", "127.0.0.1:20006");
+    conn.info.inbound = false;
+    node.connectPeer(conn);
+    expect(node.peerCount()).toBe(1);
+    expect(node.verifiedOutboundPeerCount()).toBe(0);
+    await node.processMessage("out", makeMessage(MT.VERSION, matchingIdentity()));
+    expect(node.verifiedOutboundPeerCount()).toBe(0);
+    await node.processMessage("out", makeMessage(MT.VERACK, {}));
+    await node.processMessage("out", makeMessage(MT.VERACK, {}));
+    expect(node.verifiedOutboundPeerCount()).toBe(1);
+    node.disconnectPeer("out");
+    expect(node.verifiedOutboundPeerCount()).toBe(0);
+    node.connectPeer(conn);
+    expect(node.peerCount()).toBe(1);
+    await node.processMessage("out", makeMessage(MT.VERACK, {}));
+    expect(node.verifiedOutboundPeerCount()).toBe(0);
+    expect(node.peerCount()).toBe(0);
+  });
+
+  test("an unchecked network never contributes verified peers", async () => {
+    const node = new JGCNode({ ...testnetConfig(), requireNetworkIdentity: false }, createNetworkGenesis(TESTNET_NETWORK));
+    const { conn } = makePeer("unchecked", "127.0.0.1:20007");
+    conn.info.inbound = false;
+    node.connectPeer(conn);
+    await node.processMessage("unchecked", makeMessage(MT.VERSION, matchingIdentity()));
+    await node.processMessage("unchecked", makeMessage(MT.VERACK, {}));
+    expect(node.verifiedOutboundPeerCount()).toBe(0);
+  });
+
+  test("an inbound handshake does not count toward an outbound connection", async () => {
     const node = new JGCNode(testnetConfig(), createNetworkGenesis(TESTNET_NETWORK));
     const { conn, sent } = makePeer("peer-ok", "127.0.0.1:20004");
     node.connectPeer(conn);
@@ -127,5 +158,7 @@ describe("public-testnet compatibility handshake", () => {
     expect(node.peerCount()).toBe(1);
     expect(sent.some(message => message.type === MT.VERACK)).toBe(true);
     expect(sent.some(message => message.type === MT.GETADDR)).toBe(true);
+    await node.processMessage("peer-ok", makeMessage(MT.VERACK, {}));
+    expect(node.verifiedOutboundPeerCount()).toBe(0);
   });
 });

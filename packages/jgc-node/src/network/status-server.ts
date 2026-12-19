@@ -50,6 +50,8 @@ export interface NodeStatus {
   height: number | null;
   /** Connected P2P peers, or null when this status process has no live node. */
   peerCount: number | null;
+  /** Live outbound connections with a matching network identity and a received VERACK. */
+  verifiedOutboundPeerCount?: number;
   /** whether real chain state backs the balance figures below. */
   chain: boolean;
   /** the watched/owned address, or null if none configured. */

@@ -133,6 +133,10 @@ jobs:
         run: node scripts/card-session-smoke.mjs
       - name: Consensus and genesis vectors
         run: npm test -- --ci --runTestsByPath src/tests/canonical.test.ts src/tests/network-identity.test.ts
+      - name: Reject unverified Windows observer connections
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/windows/Test-ObserverStatus.ps1
       - name: Package the offline Windows wallet
         if: runner.os == 'Windows' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
         id: wallet

@@ -1,3 +1,4 @@
+#Requires -Version 7.1
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$Zip,
@@ -45,6 +46,19 @@ socket.on("message", data => {
         Remove-Item Env:JGTC_TEST_SEED
         Pop-Location
     }
+}
+# Only numeric, live, fully acknowledged outbound peers can satisfy an online phase.
+function Test-ObserverStatus($Status, [int]$ExpectedPeers) {
+    if ($null -eq $Status.verifiedOutboundPeerCount) { throw 'This build cannot verify outbound handshakes' }
+    foreach ($n in $Status.peerCount, $Status.verifiedOutboundPeerCount, $Status.height, $Status.uptimeSec) {
+        if (($n -isnot [int] -and $n -isnot [long]) -or $n -lt 0) { throw 'Invalid observer counters' }
+    }
+    if ($Status.network -cne 'jgtc-testnet-v2' -or $Status.peerCount -gt $ExpectedPeers -or
+        $Status.verifiedOutboundPeerCount -gt $Status.peerCount) { throw 'Unexpected network or peer count' }
+    if ($Status.role -cne 'back-checker' -or !$true.Equals($Status.running) -or
+        !$false.Equals($Status.participating) -or !$false.Equals($Status.producer.enabled) -or
+        !$Status.PSObject.Properties['address'] -or $null -ne $Status.address) { throw 'Unexpected observer role' }
+    return $Status.verifiedOutboundPeerCount -eq $ExpectedPeers
 }
 function Test-Launch([string]$Phase, [bool]$Online, [int]$TimeoutSeconds) {
     # A busy observer can miss a local poll. Retry only the read, within the original phase deadline.
@@ -103,29 +117,29 @@ function Test-Launch([string]$Phase, [bool]$Online, [int]$TimeoutSeconds) {
             }
             if ($statusUrl) {
                 $status = Read-ObserverSnapshot 'status' 10
-                if ($status.network -ne 'jgtc-testnet-v2' -or $status.peerCount -gt $expectedPeers) { throw 'Unexpected network or peer count' }
-                if ($status.role -ne 'back-checker' -or $status.participating -ne $false -or $status.producer.enabled -ne $false -or $null -ne $status.address) { throw 'Unexpected observer role' }
+                $ready = Test-ObserverStatus $status $expectedPeers
                 $bucket = [Math]::Floor($status.height / 500)
                 if ($bucket -ne $lastBucket -or $lastPeers -ne $status.peerCount) {
                     Write-Output "$Phase reached height $($status.height) with $($status.peerCount) peer(s)"
                     $lastBucket = $bucket
                     $lastPeers = $status.peerCount
                 }
-                if ($status.peerCount -gt 0) { $connected = $true }
-                if ($Online -and !$connected -and $status.height -eq 0 -and $status.uptimeSec -ge 120) { break }
-                if ($status.height -ge $Height -and $status.peerCount -eq $expectedPeers) {
+                if ($Online -and $ready) { $connected = $true }
+                if ($Online -and !$connected -and $status.uptimeSec -ge 120) { break }
+                if ($ready -and $status.height -ge $Height) {
                     $explorer = Read-ObserverSnapshot 'explorer' 15
-                    if ($explorer.peerCount -ne $expectedPeers -or $explorer.issuance.supplyConserved -ne $true) { throw 'Peer or supply check failed' }
+                    if ($explorer.network -cne $status.network -or $explorer.height -lt $Height -or
+                        $explorer.peerCount -ne $expectedPeers -or !$true.Equals($explorer.issuance.supplyConserved)) { throw 'Explorer consistency check failed' }
                     if (-not ($explorer.recentBlocks | Where-Object { $_.height -eq $Height -and $_.hash -eq $BlockHash })) { throw 'Checkpoint mismatch' }
                     if (Select-String -Quiet -LiteralPath (Join-Path $testRoot 'observer-errors.log') -Pattern 'Peer guard rejected') { throw 'Peer guard rejected the coordinated seed' }
-                    Write-Output "$Phase confirmed checkpoint $Height $BlockHash with $expectedPeers configured seed(s) and $expectedPeers peer(s)."
+                    Write-Output "$Phase confirmed checkpoint $Height $BlockHash with $expectedPeers configured seed(s) and $expectedPeers peer(s). Verified outbound handshakes $($status.verifiedOutboundPeerCount)."
                     return
                 }
             }
             Start-Sleep -Seconds 2
         }
         if ($status) {
-            Write-Output "$Phase stopped at height $($status.height) after $($status.uptimeSec)s. Peer observed: $connected"
+            Write-Output "$Phase stopped at height $($status.height) after $($status.uptimeSec)s. Outbound handshake observed: $connected"
             foreach ($reason in 'Peer guard rejected','incompatible network identity','block sync timed out','REJECTED:') {
                 if (Select-String -LiteralPath $launch.RedirectStandardError -Pattern $reason -SimpleMatch -Quiet) {
                     Write-Output "Observer warning matched $reason"
@@ -135,12 +149,12 @@ function Test-Launch([string]$Phase, [bool]$Online, [int]$TimeoutSeconds) {
         if ($Online) { Write-SeedDiagnostic }
         throw "Timed out during $Phase"
     } finally {
-        if (-not $process.HasExited) {
-            & taskkill.exe /PID $process.Id /T /F | Out-Null
-            if ($LASTEXITCODE -ne 0) { throw "Could not stop isolated observer process $($process.Id)" }
-            $process.WaitForExit()
-        }
-        $process.Dispose()
+        try {
+            if (-not $process.HasExited) {
+                $process.Kill($true)
+                if (!$process.WaitForExit(5000)) { throw 'Could not stop the isolated observer' }
+            }
+        } finally { $process.Dispose() }
     }
 }
 try {

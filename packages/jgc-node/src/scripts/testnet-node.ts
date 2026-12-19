@@ -130,6 +130,7 @@ async function main(): Promise<void> {
         uptimeSec: Math.floor((Date.now() - startedAt) / 1000),
         height: chain.tipHeight,
         peerCount: chain.peerCount,
+        verifiedOutboundPeerCount: node.verifiedOutboundPeerCount(),
         chain: true,
         address: participant?.address ?? null,
         label: null,
