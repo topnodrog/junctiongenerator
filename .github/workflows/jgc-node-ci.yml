@@ -127,6 +127,23 @@ jobs:
       - run: npm run typecheck
       - run: npm test -- --ci
       - run: npm run build
+      - name: Check guide scoring and testnet receipts on loopback
+        timeout-minutes: 3
+        run: node --test scripts/guide-pilot/pilot.test.mjs
+      - name: Check the JavaScript kit on macOS
+        if: runner.os == 'macOS'
+        run: node scripts/guide-pilot/pack.mjs
+      - name: Score a public batch with a disposable key
+        id: guide
+        if: runner.os != 'Linux' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
+        run: node scripts/guide-pilot/ci.mjs score
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.guide.outcome == 'success'
+        with:
+          name: guide-scores-${{ runner.os }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/guide-scores/${{ runner.os }}.json
+          if-no-files-found: error
+          retention-days: 7
       - name: Gemini monitor review boundaries
         run: node --test deploy/monitor/review.test.mjs
       - name: Participant pause, resume and expiry
@@ -149,6 +166,15 @@ jobs:
           ./scripts/windows/Build-JgtcWallet.ps1
           $folder = (Get-Item -Path '.tmp/wallet-windows/*/JGTC Wallet').FullName
           "folder=$folder" >> $env:GITHUB_OUTPUT
+      - name: Check the separate Windows guide kit without uploading it
+        if: steps.wallet.outcome == 'success'
+        shell: pwsh
+        run: |
+          $runtime = (Get-Item -Path '.tmp/wallet-windows/*/node.zip').FullName
+          node scripts/guide-pilot/pack.mjs $runtime
+          if ($LASTEXITCODE) { throw 'Guide kit build failed' }
+          $kit = (Get-Item -Path '.tmp/guide-pilot-*/Guide Check').FullName
+          '1', '' | & (Join-Path $kit 'Guide Check.cmd')
       - name: Upload double-click Windows wallet
         if: steps.wallet.outcome == 'success'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -158,6 +184,33 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 14
+
+  guide-review:
+    name: Check three guide batches on a fresh Windows runner
+    needs: node-consensus
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: packages/jgc-node
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: guide-scores-*-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/guide-scores
+          merge-multiple: true
+      - name: Score the remainder and replay every answer in an isolated test block
+        run: node scripts/guide-pilot/ci.mjs review
 
   runner-release-bundle:
     name: Runner release bundle
