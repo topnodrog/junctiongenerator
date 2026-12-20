@@ -210,6 +210,7 @@ const DEFAULT_PEER_SYNC_TIMEOUT_MS = 60_000;
 export class JGCNode extends EventEmitter {
   readonly config: NodeConfig;
   private peers = new Map<string, PeerConnection>();
+  private readonly verifiedOutbound = new Set<PeerConnection>();
   private chain: ChainState;
 
   /** Compute proofs received for the current block window (pending aggregation). */
@@ -544,6 +545,7 @@ export class JGCNode extends EventEmitter {
     const peer = this.peers.get(peerId);
     if (!peer) return;
     this.peers.delete(peerId);
+    this.verifiedOutbound.delete(peer);
     clearTimeout(this.headerSync.get(peer)?.timer);
     this.headerSync.delete(peer);
     const auth = this.authSessions.get(peerId);
@@ -682,6 +684,10 @@ export class JGCNode extends EventEmitter {
         break;
 
       case MT.VERACK:
+        // An open socket counts as a peer before either side has checked the network.
+        if (this.config.requireNetworkIdentity && peer.info.networkIdentityVerified && !peer.info.inbound) {
+          this.verifiedOutbound.add(peer);
+        }
         if (this.peerAuthenticationRequired) await this.beginPeerSync(peer);
         break;
       case MT.PONG:
@@ -1624,6 +1630,7 @@ export class JGCNode extends EventEmitter {
 
   /** Current connected peer count and configured ceiling (for the dialer). */
   peerCount(): number { return this.peers.size; }
+  verifiedOutboundPeerCount(): number { return this.verifiedOutbound.size; }
   get maxPeerLimit(): number { return this.config.maxPeers; }
 
   private buildMessage(type: MT, payload: unknown): PeerMessage {

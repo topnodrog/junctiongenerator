@@ -3,12 +3,36 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { allocation, DAY, enroll, verifyCard } from "../ops/system-card.js";
 import { bookingRemaining } from "../ops/soak-workload.js";
-import { pauseReason } from "../ops/card-session.js";
+import { pauseReason, replaceSessionStatus } from "../ops/card-session.js";
 import { Wallet } from "../wallet/wallet.js";
 import { generateRecoveryPhrase } from "../wallet/recovery.js";
 import { TESTNET_NETWORK } from "../config/networks.js";
 
 const caps = { maxWorkers: 4, maxBufferMiB: 512, totalMiB: 16000, availableMiB: 4096, logicalCpus: 12 };
+test("a temporary Windows session view lock is retried but a persistent lock fails", async () => {
+  const busy = Object.assign(new Error("locked"), { code: "EBUSY" });
+  const denied = Object.assign(new Error("locked"), { code: "EPERM" });
+  let calls = 0;
+  await replaceSessionStatus(() => {
+    calls++;
+    if (calls === 1) throw denied;
+    if (calls === 2) throw busy;
+  }, "win32");
+  expect(calls).toBe(3);
+  calls = 0;
+  await expect(replaceSessionStatus(() => { calls++; throw denied; }, "win32")).rejects.toBe(denied);
+  expect(calls).toBe(4);
+});
+
+test("other session write failures are never retried", async () => {
+  for (const [platform, code] of [["linux", "EPERM"], ["win32", "ENOSPC"]] as const) {
+    const error = Object.assign(new Error("write failed"), { code });
+    let calls = 0;
+    await expect(replaceSessionStatus(() => { calls++; throw error; }, platform)).rejects.toBe(error);
+    expect(calls).toBe(1);
+  }
+});
+
 test("daily local break crosses midnight, with independent manual pause", () => {
   const settings = { quietStart: "21:30", manual: false };
   const at = (hour: number, minute: number) => new Date(2026, 10, 23, hour, minute);

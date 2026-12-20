@@ -37,6 +37,8 @@ describe("WebSocket transport", () => {
       }
       expect(client.getChainInfo().tipHash).toBe(seed.getChainInfo().tipHash);
       expect(client.peerCount()).toBe(1);
+      expect(client.verifiedOutboundPeerCount()).toBe(1);
+      expect(seed.verifiedOutboundPeerCount()).toBe(0);
     } finally { await server.close(); }
   }, 20000);
 

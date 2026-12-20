@@ -50,6 +50,10 @@ export interface NodeStatus {
   height: number | null;
   /** Connected P2P peers, or null when this status process has no live node. */
   peerCount: number | null;
+  /** Live outbound connections with a matching network identity and a received VERACK. */
+  verifiedOutboundPeerCount?: number;
+  /** Requested active-chain block, captured synchronously with the peer counters. */
+  checkpoint?: { height: number; hash: string; supplyConserved: boolean };
   /** whether real chain state backs the balance figures below. */
   chain: boolean;
   /** the watched/owned address, or null if none configured. */
@@ -77,7 +81,7 @@ export interface NodeStatus {
 }
 
 /** Produces a fresh snapshot per request so balances track the live chain. */
-export type StatusProvider = () => NodeStatus | Promise<NodeStatus>;
+export type StatusProvider = (checkpointHeight?: number) => NodeStatus | Promise<NodeStatus>;
 
 export interface StatusServerOptions {
   /** TCP port. Default $JGC_STATUS_PORT or 7777. */
@@ -255,8 +259,17 @@ export function startStatusServer(
         sendJson(res, 401, { error: "unauthorized" });
         return;
       }
+      const checkpoints = url.searchParams.getAll("checkpoint");
+      if (checkpoints.length && (!loopback || path !== "/status")) {
+        sendJson(res, 404, { error: "not found" });
+        return;
+      }
+      if (checkpoints.length && (checkpoints.length !== 1 || !/^[1-9][0-9]{0,9}$/.test(checkpoints[0]!))) {
+        sendJson(res, 400, { error: "invalid checkpoint height" });
+        return;
+      }
       Promise.resolve()
-        .then(provider)
+        .then(() => provider(checkpoints.length ? Number(checkpoints[0]) : undefined))
         .then((status) => sendJson(res, 200, status))
         .catch((err: unknown) =>
           sendJson(res, 500, { error: err instanceof Error ? err.message : String(err) }),

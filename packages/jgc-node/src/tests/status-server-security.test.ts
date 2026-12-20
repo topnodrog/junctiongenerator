@@ -30,6 +30,21 @@ afterEach(async () => {
 });
 
 describe("status server origin and route isolation", () => {
+  it("requests one numeric checkpoint in a single private status sample", async () => {
+    const requests: Array<number | undefined> = [];
+    const handle = await startStatusServer(height => {
+      requests.push(height);
+      return provider();
+    }, { host: "127.0.0.1", port: 0 });
+    handles.push(handle);
+    expect((await url(handle, "/status?checkpoint=4368")).status).toBe(200);
+    expect((await url(handle, "/status")).status).toBe(200);
+    for (const value of ["", "-1", "1.5", "1&checkpoint=2", "12345678901"]) {
+      expect((await url(handle, "/status?checkpoint=" + value)).status).toBe(400);
+    }
+    expect(requests).toEqual([4368, undefined]);
+  });
+
   it("does not reflect unrecognized origins or grant private-network access", async () => {
     const handle = await serve({ allowedOrigins: ["https://allowed.example"] });
     const response = await url(handle, "/healthz", { headers: { Origin: "https://evil.example" } });
@@ -100,11 +115,15 @@ describe("status server origin and route isolation", () => {
       headers: { Authorization: "Bearer operator-only-secret" },
     });
     expect(authorized.status).toBe(200);
+    expect((await url(handle, "/status?checkpoint=4368", {
+      headers: { Authorization: "Bearer operator-only-secret" },
+    })).status).toBe(404);
     expect((await authorized.json() as NodeStatus).balanceJGC).toBe("123");
   });
 
   it("never returns private data on a public-API-only listener", async () => {
     const handle = await serve({ publicApiOnly: true });
+    expect((await url(handle, "/status?checkpoint=4368")).status).toBe(404);
     expect((await url(handle, "/status")).status).toBe(404);
     expect((await url(handle, "/")).status).toBe(404);
   });
