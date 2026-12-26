@@ -1,5 +1,7 @@
 # System card and participant soak
 
+> For the current wallet-free connection test, [join the Windows soak](../../../docs/WINDOWS_SOAK.md). The older participant tools below are separate.
+
 This pilot is for volunteers who control their computers. It exercises a
 signed resource agreement, local hashing and real **testnet** settlement.
 The workload is synthetic. A signed card authorizes a local demonstration and
