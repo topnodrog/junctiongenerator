@@ -127,6 +127,8 @@ jobs:
       - run: npm run typecheck
       - run: npm test -- --ci
       - run: npm run build
+      - name: Wallet-free observer, restart and interrupted watch
+        run: node --test scripts/soak/observer.test.mjs
       - name: Gemini monitor review boundaries
         run: node --test deploy/monitor/review.test.mjs
       - name: Participant pause, resume and expiry
@@ -149,6 +151,12 @@ jobs:
           ./scripts/windows/Build-JgtcWallet.ps1
           $folder = (Get-Item -Path '.tmp/wallet-windows/*/JGTC Wallet').FullName
           "folder=$folder" >> $env:GITHUB_OUTPUT
+      - name: Build and test the extracted Windows observer offline
+        if: steps.wallet.outcome == 'success'
+        shell: pwsh
+        run: |
+          $runtime = (Get-Item -Path '.tmp/wallet-windows/*/node.zip').FullName
+          python scripts/soak/pack.py "$runtime" .tmp/observer-release
       - name: Upload double-click Windows wallet
         if: steps.wallet.outcome == 'success'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
