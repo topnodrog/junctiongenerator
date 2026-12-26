@@ -64,7 +64,9 @@ try {
   assert.ok(downloads.includes('href="/community#hire"'));
   assert.match(downloads, /archived November package/);
   assert.doesNotMatch(downloads, /wss:\/\/|releases\/download\//);
-  assert.match(await page("/community"), /id="hire"[^>]*>[^<]*<a href="mailto:/);
+  const community = await page("/community");
+  assert.ok(community.includes('id="hire"') && community.includes("Contact James by email"));
+  assert.doesNotMatch(community, /mailto:|cdn-cgi\/l\/email-protection|email-decode\.min\.js/i);
   const map = await (await fetch(base + "/sitemap.xml")).text();
   const paths = [...map.matchAll(/<loc>https:\/\/junctiongenerator\.net(\/[^<]*)<\/loc>/g)].map(m => m[1]);
   for (const path of ["/", "/blog", "/review", "/community", "/downloads", "/testnet", "/whitepaper"]) {
