@@ -20,6 +20,24 @@ export async function checkBrowser(base) {
       }
       return route.continue();
     });
+    // Do not open a mail client. Match the link to the browser's no-script fallback.
+    const fallback = await browser.newPage({ javaScriptEnabled: false });
+    await fallback.goto(base + "/community#hire");
+    await fallback.locator("details summary").click();
+    const plain = fallback.locator("details[open] span");
+    await plain.waitFor();
+    const recipient = (await plain.innerText()).replace(" [at] ", "@");
+    assert.ok(/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(recipient));
+    await fallback.close();
+
+    await page.goto(base + "/downloads");
+    await page.getByRole("link", { name: /Request a slot/ }).click();
+    await page.waitForURL(base + "/community#hire");
+    await page.getByText("Contact James by email").click();
+    const link = page.locator('details[open] a[href^="mailto:"]');
+    await link.waitFor();
+    assert.ok(await link.innerText() === recipient);
+    assert.ok((await link.getAttribute("href")).split("?")[0] === "mailto:" + recipient);
     await page.goto(base);
     const search = page.getByRole("searchbox");
     const result = page.locator(".result");

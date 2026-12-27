@@ -106,6 +106,7 @@ mark { background: #dcfaad; color: #203717; }
 .prose h3 { margin-top: 2em; }
 .prose > * + * { margin-block: 1.2em; }
 .prose a, .archive a { text-decoration: underline; text-underline-offset: 3px; }
+.prose summary { color: var(--blue); cursor: pointer; font-weight: 600; }
 .prose li + li { margin-top: .65em; }
 .prose blockquote, .archive { border-left: 4px solid var(--blue); background: var(--wash); padding: 1em 1.2em; }
 .prose table { width: 100%; table-layout: fixed; text-align: left; font-size: clamp(.86rem, 2vw, 1rem); border-collapse: collapse; }

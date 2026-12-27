@@ -1,0 +1,18 @@
+Junction Generator | Windows x64 testnet observer
+
+Run only a verified ZIP from the project's GitHub release. If Windows
+or your security software warns you, stop. No installation is needed.
+
+1. Open Start Soak.cmd. Press 1, then Enter to check this PC offline.
+2. Request a time slot through the contact in the guide below.
+3. At that time open Start Soak.cmd again. Press 2, then Enter.
+   Try 10 minutes first. All input is hidden. Press Enter after each
+   answer. Paste only the private wss address from the maintainer.
+
+Keep the PC awake and online. Press Ctrl+C to stop. A new run starts
+from scratch. No wallet, payment, remote access or recovery words.
+The connection service can see your IP. No results upload is included.
+Share only the optional summary privately if you choose to.
+
+Guide and contact
+https://github.com/topnodrog/junctiongenerator/blob/main/docs/WINDOWS_SOAK.md

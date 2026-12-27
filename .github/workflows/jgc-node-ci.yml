@@ -127,15 +127,17 @@ jobs:
       - run: npm run typecheck
       - run: npm test -- --ci
       - run: npm run build
+      - name: Wallet-free observer, restart and interrupted watch
+        run: node --test scripts/soak/observer.test.mjs
       - name: Check guide scoring and testnet receipts on loopback
         timeout-minutes: 3
-        run: node --test scripts/guide-pilot/pilot.test.mjs
+        run: node --test scripts/guide-pilot/pilot.test.mjs scripts/guide-pilot/replay.test.mjs
       - name: Check the JavaScript kit on macOS
         if: runner.os == 'macOS'
         run: node scripts/guide-pilot/pack.mjs
       - name: Score a public batch with a disposable key
         id: guide
-        if: runner.os != 'Linux' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
+        if: matrix.node == 20 && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
         run: node scripts/guide-pilot/ci.mjs score
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.guide.outcome == 'success'
@@ -166,11 +168,13 @@ jobs:
           ./scripts/windows/Build-JgtcWallet.ps1
           $folder = (Get-Item -Path '.tmp/wallet-windows/*/JGTC Wallet').FullName
           "folder=$folder" >> $env:GITHUB_OUTPUT
-      - name: Check the separate Windows guide kit without uploading it
+      - name: Build and test the Windows observer and private guide kit offline
         if: steps.wallet.outcome == 'success'
         shell: pwsh
         run: |
           $runtime = (Get-Item -Path '.tmp/wallet-windows/*/node.zip').FullName
+          python scripts/soak/pack.py "$runtime" .tmp/observer-release
+          if ($LASTEXITCODE) { throw 'Observer build failed' }
           node scripts/guide-pilot/pack.mjs $runtime
           if ($LASTEXITCODE) { throw 'Guide kit build failed' }
           $kit = (Get-Item -Path '.tmp/guide-pilot-*/Guide Check').FullName
@@ -208,9 +212,15 @@ jobs:
         with:
           pattern: guide-scores-*-${{ github.run_attempt }}
           path: ${{ runner.temp }}/guide-scores
-          merge-multiple: true
-      - name: Score the remainder and replay every answer in an isolated test block
+      - name: Recheck all worker results on an isolated test chain after restart
         run: node scripts/guide-pilot/ci.mjs review
+      - name: Keep only the verified public test record
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: guide-replay-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/guide-replay.json
+          if-no-files-found: error
+          retention-days: 30
 
   runner-release-bundle:
     name: Runner release bundle

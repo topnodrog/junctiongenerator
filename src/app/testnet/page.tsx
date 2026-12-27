@@ -16,6 +16,8 @@ export default function Testnet() {
         <p className="lead">Junction Generator began as an experiment in verifying work across computers. The prototype uses a blockchain to record results. Its test units, JGTC, have no monetary value.</p>
       </header>
       <article className="prose">
+        <h2>Test a connection</h2>
+        <p><Link href="/downloads">Join the Windows soak</Link> to check sync, restart and reconnect without a wallet. Anyone can run the offline check. Live sessions use private invitations.</p>
         <h2 id="replay">What ran</h2>
         <p>In a <Link href="/review">document search experiment</Link>, two GitHub-hosted machines scored public files. A verifier replayed the work before recording it in one isolated test block. The original public pilot servers have retired.</p>
         <h2>What remains open</h2>

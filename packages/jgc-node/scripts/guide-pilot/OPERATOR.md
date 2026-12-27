@@ -24,3 +24,21 @@ If the network already has a producer, use that operator’s schedule. Otherwise
 Verify machine separation through the operator’s direct coordination. Count it as unconfirmed if the only evidence is keys or sessions. Use only aggregate results for any approved public report. Never publish invitations, reply lines, machine identifiers, personal details, locations, logs or network addresses.
 
 The cross-platform CI check uses disposable hosted jobs. Their public test batches have no volunteer input. Its isolated block, the local rehearsal and a coordinated run are three different records. None establishes independent operation, a multi-day soak, paid compute or launch approval.
+
+## Replay the public calculation
+
+Use a successful [node workflow](https://github.com/topnodrog/junctiongenerator/actions/workflows/jgc-node-ci.yml) on a pull request or main. Windows, macOS and Linux each sign one batch covering 10, 10 and 9 public guides respectively. A fourth job on Windows must receive all three. It checks the signatures, recalculates six scores per guide, includes the receipts in an isolated test block and checks the same block after restarting an observer.
+
+1. Open **Check three guide batches on a fresh Windows runner**. Copy the 64-character SHA-256 for `guide-replay.json` from the job output. Download the matching `guide-replay-<attempt>` artifact and extract it. The ZIP has a different checksum.
+2. In a trusted checkout of the tested source, run the commands below from `packages/jgc-node`. Replace the file path and digest. The index check requires the [pinned public documents](https://github.com/topnodrog/junctiongenerator/commit/c11f6b9602b8ea354ac57b1e1a8534f59935c9ac) in local Git history.
+
+```text
+npm ci --ignore-scripts
+npm run build
+node scripts/guide-pilot/index.mjs
+node scripts/guide-pilot/replay.mjs path/to/guide-replay.json SHA256
+```
+
+A passing replay returns three verified batches, 29 guides, 174 scores and six recommended guides. The check uses only loopback after dependencies are installed. The run, attempt and tested revision are bound to the signed work. The GitHub job records establish which hosted jobs ran. A signature alone cannot identify a computer.
+
+Use only disposable CI batches here. Never upload participant replies, private invitations or operator files. If a worker failed, rerun the entire workflow so all three receipts belong to the same attempt.

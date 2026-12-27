@@ -4,6 +4,8 @@
 
 [Try the website](https://junctiongenerator.net) · [Contribute](CONTRIBUTING.md) · [See test runs](https://github.com/topnodrog/junctiongenerator/actions/workflows/website-ci.yml) · [Report a security issue](SECURITY.md)
 
+[Join the Windows testnet soak](docs/WINDOWS_SOAK.md) · Check your PC offline, then request a private time slot to test sync, restart and reconnect. This read-only test needs no wallet and submits no work.
+
 ## What runs today
 
 In a [published experiment](https://github.com/topnodrog/junctiongenerator/actions/runs/49243071258/attempts/1), a Linux machine ranked 19 public guides and a Windows machine ranked 10 more. A third job recalculated all 174 scores for six topics. A Windows replay checked that the result survived a restart.
