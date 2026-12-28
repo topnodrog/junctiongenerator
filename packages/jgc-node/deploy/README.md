@@ -91,11 +91,8 @@ gcloud compute instances get-serial-port-output jgc-seed-a --zone us-east1-b
 curl.exe --fail https://seed-a.junctiongenerator.net/healthz
 ```
 
-Seed A also publishes two narrow read-only HTTP endpoints through Caddy while keeping
-the full operator status endpoint private:
-
-- `GET /explorer` — height, recent blocks, aggregate health, JGTC issuance, and epoch participants;
-- `GET /balance?address=1QGC...` — public JGTC UTXO balance for one address.
+For current deployments route only `/healthz` and aggregate `/explorer`
+alongside the P2P socket. Keep balance queries on private loopback.
 
 JGTC has no premine or genesis faucet; participants receive newly created test
 coins only through the 144-block settlement. The anchor identity lives on the

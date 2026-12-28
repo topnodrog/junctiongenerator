@@ -87,17 +87,19 @@ describe("status server origin and route isolation", () => {
       host: "0.0.0.0",
       publicApiOnly: true,
       publicApi: {
-        explorer: () => ({ height: 7 }) as never,
-        balance: () => ({ balanceJGTC: "0" }) as never,
+        explorer: () => ({ height: 7, address: "private" }) as never,
       },
+      localBalance: () => { throw Error("private"); },
     });
     const status = await url(handle, "/status");
     expect(status.status).toBe(404);
     expect((await status.json()) as { error: string }).toEqual({ error: "not found" });
     expect((await url(handle, "/")).status).toBe(404);
     expect((await url(handle, "/healthz")).status).toBe(200);
-    expect((await url(handle, "/explorer")).status).toBe(200);
-    expect((await url(handle, "/balance?address=bad")).status).toBe(200);
+    const incomplete = await url(handle, "/explorer");
+    expect(incomplete.status).toBe(503);
+    expect(await incomplete.json()).toEqual({ error: "summary unavailable" });
+    expect((await url(handle, "/balance?address=bad")).status).toBe(404);
     expect((await url(handle, "/explorer", { method: "POST" })).status).toBe(405);
   });
 
@@ -119,6 +121,21 @@ describe("status server origin and route isolation", () => {
       headers: { Authorization: "Bearer operator-only-secret" },
     })).status).toBe(404);
     expect((await authorized.json() as NodeStatus).balanceJGC).toBe("123");
+  });
+
+  it("hides balance on a public-only loopback listener and keeps provider errors private", async () => {
+    const api = { explorer: () => { throw Error("private"); } };
+    const localBalance = () => { throw Error("private"); };
+    const publicOnly = await serve({ publicApi: api, publicApiOnly: true, localBalance });
+    expect((await url(publicOnly, "/balance")).status).toBe(404);
+    const unavailable = await url(publicOnly, "/explorer");
+    expect(unavailable.status).toBe(503);
+    expect(await unavailable.json()).toEqual({ error: "summary unavailable" });
+    const local = await serve({ localBalance });
+    const lookup = await url(local, "/balance");
+    expect(lookup.status).toBe(400);
+    expect(lookup.headers.get("cache-control")).toBe("no-store");
+    expect(await lookup.json()).toEqual({ error: "balance unavailable" });
   });
 
   it("never returns private data on a public-API-only listener", async () => {

@@ -1,5 +1,12 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
+import { once } from "node:events";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { promisify } from "node:util";
+import { explorerSnapshot } from "../../dist/network/public-testnet-api.js";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { DesignatedBlockProducer } from "../../dist/network/designated-producer.js";
@@ -10,6 +17,40 @@ import { MessageType as MT } from "../../dist/types/index.js";
 import { observe, privateSeed, testNode, watchClock } from "./observer.mjs";
 
 console.log = console.warn = console.error = console.debug = () => {};
+
+test("legacy explorer data stays aggregate on disk and off the console", async t => {
+  const seed = testNode();
+  const row = explorerSnapshot(seed, new DesignatedBlockProducer(seed));
+  const marker = "synthetic-private-marker";
+  delete row.epoch.participantCount;
+  delete row.epoch.recordedParticipationWeight;
+  row.epoch.participants = [{ address: marker, participationWeight: 2 }];
+  row.epoch.totalParticipationWeight = 2;
+  row.recentBlocks[0].participants = [marker];
+  row.producer = { lastError: marker };
+  const dir = mkdtempSync(join(tmpdir(), marker));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const server = createServer((_, res) => res.end(JSON.stringify(row)));
+  server.listen(0, "127.0.0.1");
+  t.after(() => server.close());
+  await once(server, "listening");
+  const url = "http://127.0.0.1:" + server.address().port + "/explorer";
+  const cli = fileURLToPath(new URL("../../dist/scripts/collect-soak-evidence.js", import.meta.url));
+  const collect = () => promisify(execFile)(process.execPath, [
+    cli, "--url", url, "--output", "report.json", "--append", "history.jsonl",
+  ], { cwd: dir, timeout: 20000 });
+  const { stdout, stderr } = await collect();
+  const read = file => readFileSync(join(dir, file), "utf8");
+  const report = read("report.json");
+  const history = read("history.jsonl");
+  assert.deepEqual(JSON.parse(history), JSON.parse(report));
+  assert.equal(JSON.parse(report).report.observed.participantCount, 1);
+  for (const value of [marker, url]) assert.ok(!(stdout + stderr + report + history).includes(value));
+  row.tipHash = marker;
+  await assert.rejects(collect(), e => e.code === 2 && !(e.stderr + e.stdout).includes(marker));
+  assert.equal(read("report.json"), report);
+  assert.equal(read("history.jsonl"), history);
+});
 
 async function local(run, seed = testNode()) {
   const server = await startP2PServer(seed, 0);

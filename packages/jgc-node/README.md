@@ -95,9 +95,8 @@ Both safe presets:
   contribution signatures and all other consensus checks;
 - stores chain data under `./data/testnet`;
 - listens for peers at `ws://127.0.0.1:19444`;
-- exposes the **private** operator status at `http://127.0.0.1:7777/status`
-  on loopback only, plus the narrow read-only `/healthz`, `/explorer` and
-  `/balance` routes;
+- serves operator status and local balance queries on loopback. The public
+  routes are `/healthz` and aggregate `/explorer`;
 - bind P2P and status to loopback, so they are not exposed to the internet;
 - identifies itself as `jgtc-testnet-v2` and rejects peers with a different
   genesis hash, consensus version, or proof mode before accepting chain data.
@@ -105,7 +104,12 @@ Both safe presets:
 The standalone preset starts with no seed peers. Any preset with `JGC_SEEDS`
 makes only outbound connections to those seeds. Check the local node at
 `http://127.0.0.1:7777/status` and press `Ctrl+C` to stop it cleanly. On a
-non-loopback status bind, `/status` is deliberately hidden; use `/explorer`.
+non-loopback status bind, use `/explorer` for aggregate data.
+
+The explorer gives the number of contributing keys and their combined
+weight. One person can use several keys. Neither this count nor the peer
+count establishes how many operators or physical computers participated.
+The chain itself still contains public testnet identifiers.
 
 ### Windows automatic startup and desktop switch
 

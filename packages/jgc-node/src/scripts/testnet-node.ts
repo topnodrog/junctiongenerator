@@ -111,7 +111,6 @@ async function main(): Promise<void> {
 
   const explorerApi = {
     explorer: () => explorerSnapshot(node, producer),
-    balance: (address: string) => addressBalance(node, address),
   };
 
   try {
@@ -158,6 +157,7 @@ async function main(): Promise<void> {
       host: opts.statusHost,
       port: opts.statusPort,
       statusToken: opts.statusToken,
+      localBalance: address => addressBalance(node, address),
       allowPrivateStatusOnPublicBind: opts.allowPrivateStatusOnPublicBind,
       allowedOrigins: opts.allowedOrigins,
       // Backwards compatibility: without a dedicated public listener, keep the
