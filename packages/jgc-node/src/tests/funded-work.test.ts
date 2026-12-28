@@ -346,6 +346,17 @@ describe("useful compute P2P receipt and consensus settlement lifecycle", () => 
     });
     expect(submitted.status).toBe("submitted");
     expect(submitted.txid).toBe(txid(settlementTx));
+    expect(node.getMempool().map(txid)).toEqual([submitted.txid]);
+
+    // Restart before the first confirmation. The pending pool is in memory only.
+    const cold = new JGCNode(nodeCfg, genesis);
+    const reopened = new FundedSettlementLedger(settlementDir, "jgc-settlement-test", work);
+    expect(cold.getMempool()).toHaveLength(0);
+    expect(reopened.reconcile(cold)).toEqual([submitted]);
+    expect(reopened.reconcile(cold)).toEqual([submitted]);
+    expect(cold.getMempool()).toHaveLength(0);
+    expect(readdirSync(settlementDir)).toHaveLength(1);
+    expect(work.balance(workMinerIdentity(workerKey.publicKey))).toBe(60n);
 
     // Confirm settlement in block 1.
     const contribs = DEFAULT_MINERS.map((m) => makeContribution(m, 1));
@@ -365,6 +376,14 @@ describe("useful compute P2P receipt and consensus settlement lifecycle", () => 
     expect(confirmed.status).toBe("confirmed");
     expect(confirmed.confirmedHeight).toBe(1);
     expect(node.getUTXOSet().get(txid(settlementTx), 0)?.value).toBe(J(6n));
+    for (const gap of [null, { ...genesis, header: { ...genesis.header, timestamp: genesis.header.timestamp + 1 } }]) {
+      expect(() => ledger.reconcile({
+        getChainInfo: () => node.getChainInfo(),
+        getBlockAtHeight: h => h === 0 ? gap : node.getBlockAtHeight(h),
+        getMempool: () => [], submitTransaction: () => { throw new Error("Unexpected submission"); },
+      })).toThrow("Incomplete active chain");
+    }
+    expect(ledger.get("job-1")).toEqual(confirmed);
 
     // 4. Restart node + work journal + settlement ledger and verify idempotency.
     const restartedNode = new JGCNode(nodeCfg, genesis);

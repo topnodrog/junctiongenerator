@@ -80,6 +80,7 @@ type SettlementEvent =
       txid: Hash256;
       previousBlockHash?: Hash256;
     }
+  | { kind: "conflict_cleared"; jobId: string; txid: Hash256 }
   | {
       kind: "cancel";
       jobId: string;
@@ -171,6 +172,12 @@ function transition(records: Map<string, FundedSettlementRecord>, event: Settlem
   if (!existing || !existing.txid) throw new Error(`Unknown settlement job ${event.jobId}`);
   if (existing.status === "cancelled_refunded") throw new Error(`Job ${event.jobId} is cancelled`);
   if (existing.txid !== event.txid.toLowerCase()) throw new Error(`Settlement txid mismatch for ${event.jobId}`);
+
+  if (event.kind === "conflict_cleared") {
+    if (existing.status !== "orphaned_invalid") throw new Error("No settlement conflict to clear");
+    existing.status = existing.reorgCount ? "pending_reconfirm" : "submitted";
+    return;
+  }
 
   if (event.kind === "confirm") {
     if (existing.status === "confirmed" && existing.confirmedBlockHash !== event.blockHash) {
@@ -290,7 +297,7 @@ export class FundedSettlementLedger {
 
     const id = txid(params.tx);
     const inMempool = params.node.getMempool().some((m) => txid(m) === id);
-    const confirmed = this.findTxInActiveChain(params.node, id) !== null;
+    const confirmed = this.scanChain(params.node, [{ txid: id }]).hits.has(id);
     if (!inMempool && !confirmed) {
       const submitted = params.node.submitTransaction(params.tx);
       if (!submitted.ok) throw new Error(`Consensus node rejected settlement tx: ${submitted.error ?? "unknown"}`);
@@ -329,19 +336,14 @@ export class FundedSettlementLedger {
     });
   }
 
-  /**
-   * Reconcile every durable settlement record against the node's active chain and
-   * mempool. Handles initial confirmation, reorg back to mempool, re-confirmation
-   * on a winning fork, and double-spend invalidation without double-paying.
-   */
+  /** A restart or eviction can empty the mempool. Only the active chain proves a conflict. */
   reconcile(node: SettlementChainView): FundedSettlementRecord[] {
-    const activeTxs = this.indexActiveChainTxs(node);
-    const mempoolIds = new Set(node.getMempool().map((tx) => txid(tx)));
     const { records } = this.read();
+    const { hits, spent } = this.scanChain(node, records.values());
 
     for (const rec of records.values()) {
       if (rec.status === "cancelled_refunded" || !rec.txid) continue;
-      const hit = activeTxs.get(rec.txid);
+      const hit = hits.get(rec.txid);
       if (hit) {
         if (rec.status !== "confirmed" || rec.confirmedBlockHash !== hit.blockHash || rec.confirmedHeight !== hit.blockHeight) {
           this.append({
@@ -355,24 +357,24 @@ export class FundedSettlementLedger {
         continue;
       }
 
-      // Not in any active block.
-      if (mempoolIds.has(rec.txid)) {
-        if (rec.status === "confirmed") {
-          this.append({
-            kind: "reorg_pending",
-            jobId: rec.jobId,
-            txid: rec.txid,
-            orphanedBlockHash: rec.confirmedBlockHash!,
-            orphanedHeight: rec.confirmedHeight!,
-          });
-        }
-      } else if (rec.status === "confirmed" || rec.status === "pending_reconfirm" || rec.status === "submitted") {
+      if (rec.inputs?.some(input => spent.has(input))) {
+        if (rec.status === "orphaned_invalid") continue;
         this.append({
           kind: "orphan_invalid",
           jobId: rec.jobId,
           txid: rec.txid,
           previousBlockHash: rec.confirmedBlockHash ?? rec.lastOrphanedBlockHash,
         });
+      } else if (rec.status === "confirmed") {
+        this.append({
+          kind: "reorg_pending",
+          jobId: rec.jobId,
+          txid: rec.txid,
+          orphanedBlockHash: rec.confirmedBlockHash!,
+          orphanedHeight: rec.confirmedHeight!,
+        });
+      } else if (rec.status === "orphaned_invalid") {
+        this.append({ kind: "conflict_cleared", jobId: rec.jobId, txid: rec.txid });
       }
     }
 
@@ -387,31 +389,37 @@ export class FundedSettlementLedger {
     return structuredClone([...this.read().records.values()]);
   }
 
-  private findTxInActiveChain(node: SettlementChainView, targetTxid: Hash256): { blockHash: Hash256; blockHeight: number } | null {
-    const tipHeight = node.getChainInfo().tipHeight;
-    for (let h = 1; h <= tipHeight; h++) {
+  /** Retain only journal matches. Finish the scan before changing any record. */
+  private scanChain(node: SettlementChainView, records: Iterable<Pick<FundedSettlementRecord, "txid" | "inputs">>) {
+    const targets = new Set<Hash256>();
+    const hits = new Map<Hash256, { blockHash: Hash256; blockHeight: number }>();
+    const inputs = new Set<string>();
+    const spent = new Set<string>();
+    for (const rec of records) {
+      if (rec.txid) targets.add(rec.txid);
+      for (const input of rec.inputs ?? []) inputs.add(input);
+    }
+    if (!targets.size) return { hits, spent };
+    const { tipHeight, tipHash } = node.getChainInfo();
+    if (!Number.isSafeInteger(tipHeight) || tipHeight < 0) throw new Error("Invalid chain height");
+    let expected = tipHash;
+    for (let h = tipHeight; h >= 0; h--) {
       const block = node.getBlockAtHeight(h);
-      if (!block) continue;
+      if (!block || block.header.height !== h || hashBlockHeader(block.header) !== expected) {
+        throw new Error("Incomplete active chain");
+      }
+      if (h === 0) break;
       for (const tx of block.transactions) {
-        if (txid(tx) === targetTxid) {
-          return { blockHash: hashBlockHeader(block.header), blockHeight: h };
+        const id = txid(tx);
+        if (targets.has(id)) hits.set(id, { blockHash: expected, blockHeight: h });
+        if (!inputs.size) continue;
+        for (const { prevOut } of tx.inputs) {
+          const key = `${prevOut.txid}:${prevOut.vout}`;
+          if (inputs.has(key)) spent.add(key);
         }
       }
+      expected = block.header.prevHash;
     }
-    return null;
-  }
-
-  private indexActiveChainTxs(node: SettlementChainView): Map<Hash256, { blockHash: Hash256; blockHeight: number }> {
-    const index = new Map<Hash256, { blockHash: Hash256; blockHeight: number }>();
-    const tipHeight = node.getChainInfo().tipHeight;
-    for (let h = 1; h <= tipHeight; h++) {
-      const block = node.getBlockAtHeight(h);
-      if (!block) continue;
-      const blockHash = hashBlockHeader(block.header);
-      for (const tx of block.transactions) {
-        index.set(txid(tx), { blockHash, blockHeight: h });
-      }
-    }
-    return index;
+    return { hits, spent };
   }
 }
