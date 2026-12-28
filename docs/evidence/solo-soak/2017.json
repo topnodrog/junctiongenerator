@@ -1,0 +1,60 @@
+{
+  "schemaVersion": "jgc-solo-soak/v1",
+  "mode": "simnet",
+  "startedAt": "2026-12-28T07:52:08.416Z",
+  "completedAt": "2026-12-28T08:12:08.859Z",
+  "elapsedMs": 1200441,
+  "nodes": 5,
+  "blocksRequested": 2017,
+  "blocksProduced": 2017,
+  "topology": "line",
+  "partition": {
+    "exercised": true,
+    "isolatedNodeHeight": 1008,
+    "splitHeight": 1008,
+    "splitHash": "f7cd832198d0d6ab3b098b7bae39fd3a3ae402891986bb93fe90ca91c1bfdd79",
+    "isolatedTipHash": "f7cd832198d0d6ab3b098b7bae39fd3a3ae402891986bb93fe90ca91c1bfdd79",
+    "isolatedPeerCount": 0,
+    "firstSegmentSynced": true,
+    "reconnectSynced": true
+  },
+  "allNodesAgree": true,
+  "finalTips": [
+    {
+      "tipHash": "5d5ae6bf1deae9de86bcba8f27f2e42f30bd3cc06a6a3820932a814d6bf9558a",
+      "tipHeight": 2017,
+      "peerCount": 1,
+      "pendingProofs": 0,
+      "mempoolSize": 0
+    },
+    {
+      "tipHash": "5d5ae6bf1deae9de86bcba8f27f2e42f30bd3cc06a6a3820932a814d6bf9558a",
+      "tipHeight": 2017,
+      "peerCount": 2,
+      "pendingProofs": 0,
+      "mempoolSize": 0
+    },
+    {
+      "tipHash": "5d5ae6bf1deae9de86bcba8f27f2e42f30bd3cc06a6a3820932a814d6bf9558a",
+      "tipHeight": 2017,
+      "peerCount": 2,
+      "pendingProofs": 0,
+      "mempoolSize": 0
+    },
+    {
+      "tipHash": "5d5ae6bf1deae9de86bcba8f27f2e42f30bd3cc06a6a3820932a814d6bf9558a",
+      "tipHeight": 2017,
+      "peerCount": 2,
+      "pendingProofs": 0,
+      "mempoolSize": 0
+    },
+    {
+      "tipHash": "5d5ae6bf1deae9de86bcba8f27f2e42f30bd3cc06a6a3820932a814d6bf9558a",
+      "tipHeight": 2017,
+      "peerCount": 1,
+      "pendingProofs": 0,
+      "mempoolSize": 0
+    }
+  ],
+  "releaseBoundary": "Local simnet evidence only; production proof, economics, fork-choice, and independent review remain required."
+}

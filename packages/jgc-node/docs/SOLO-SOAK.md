@@ -21,6 +21,32 @@ The JSON records the elapsed time, split and isolated tip hashes, isolated peer 
 
 This is an accelerated, single-host simnet rehearsal with simulated work and zero-value transactions. The mainnet soak gate still requires release-specific real-cadence observations, restart and restore drills, reorg evidence and independent hosts. The rehearsal uses no wallet or public seed.
 
+## Measured recovery and stopping point
+
+On December 28, 2026 we tested [71dd9dc](https://github.com/topnodrog/junctiongenerator/commit/71dd9dc20c87e939e61ea6d825bae8eb4272fd5d)
+with the original clock and work limits. Both runs used five nodes on one host.
+
+| Requested blocks | Observed result |
+| ---: | --- |
+| 2,017 | [All five matched](../../../docs/evidence/solo-soak/2017.json) after 1,200.441 seconds. The isolated node kept block 1,008 with zero peers and recovered the missing 1,009 blocks. All five recorded 14 settlements. |
+| 6,049 | Five nodes matched at 3,024 before isolation. Four reached 6,048. The next block failed with `INSUFFICIENT_TFLOPS`. No recovery or successful completion is claimed. |
+
+The second run measured difficulty windows of 17,310,618 seconds from
+genesis, then 1,072 and 1,072 seconds. The required work rose from
+249.999872 to 999.999488 to 3,999.997952. The simulated pair supplied
+1,050. This prevents a 100,000-block pass at that pace. Keep the rejection
+and measured intervals when reporting a repeat. The hashes and timings vary.
+
+The 2,017-block JSON has SHA-256
+`4c7822d5664468a5cde7d582239ce30c7a9b824fc422001b408ef89ccdf3b063`.
+The private failure log has SHA-256
+`bb431da373f8f9b4c703b67875aeb6519ef723177b534ce359780c54ea115e80`.
+The digest lets the operator check the retained file. Outside reviewers
+can repeat both commands with the corresponding `--blocks` values.
+
+The isolated node here stays idle. To check two branches that both grew
+while separated, use the [guide recovery drill](../../../docs/evidence/guide-pilot/README.md#recover-after-a-split).
+
 ## Measured default run
 
 On December 6, 2026, five local nodes produced 1,000 simnet blocks in 593.519 seconds. The isolated tail stayed at block 500 with zero peers and retained the split hash `8c5489d551908a0e524992f00abf11d201dda0d844871bb3d586d3703189a510`. After reconnection, all five reported block 1,000 with hash `817729c76822bac7581cf15a6d39ba8070ad3661750eeb3fe3632eef5094eff9`. The operator's saved `.tmp/solo-soak/merged-1000.json` has SHA-256 `c218e2d7d25ed3789a282f305e98dc5bd1246cfe77a7f3eab1129f940ac32983`.
