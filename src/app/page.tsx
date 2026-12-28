@@ -16,20 +16,21 @@ export default function Home() {
           </div>
         </div>
         <figure className="run">
-          <figcaption>Document ranking <span>Recorded run · 14 Dec 2026</span></figcaption>
+          <figcaption>Document ranking <span>Recorded run · 27 Dec 2026</span></figcaption>
           <div className="workers">
-            <div><strong>Linux</strong>19 guides</div>
             <div><strong>Windows</strong>10 guides</div>
+            <div><strong>macOS</strong>10 guides</div>
+            <div><strong>Linux</strong>9 guides</div>
           </div>
           <svg viewBox="0 0 320 72" preserveAspectRatio="none" width="100%" height="72" aria-hidden="true">
-            <path d="M76 0V9Q76 32 99 32H137Q160 32 160 55V72M244 0V9Q244 32 221 32H183Q160 32 160 55" stroke="#355cce" fill="none" strokeWidth="2" />
-            <circle cx="76" cy="7" r="4" fill="#355cce" /><circle cx="244" cy="7" r="4" fill="#355cce" />
+            <path d="M49 0V9Q49 32 72 32H137Q160 32 160 55M271 0V9Q271 32 248 32H183Q160 32 160 55M160 0V72" stroke="#355cce" fill="none" strokeWidth="2" />
+            <g fill="#355cce"><circle cx="49" cy="7" r="4" /><circle cx="160" cy="7" r="4" /><circle cx="271" cy="7" r="4" /></g>
           </svg>
           <div className="replay">
             <span aria-hidden="true">✓</span>
             <div><strong>174 scores matched</strong>29 public guides × 6 topics</div>
           </div>
-          <div className="run-links"><a href={experiment}>GitHub run ↗</a><a href={archive + "/evidence/guide-work/guide-results.json"}>Results ↗</a></div>
+          <div className="run-links"><a href={experiment}>GitHub run ↗</a><Link href="/review#results">Six top matches →</Link></div>
         </figure>
       </section>
       <section className="study" id="how">
@@ -37,13 +38,13 @@ export default function Home() {
           <div className="stack">
             <p className="eyebrow">How it works</p>
             <h2>Split the work.<br />Check the result.</h2>
-            <p>Two GitHub-hosted machines ranked public guides. A fresh machine repeated the calculations and checked the signed results. Anyone can inspect the inputs and replay the test.</p>
-            <a className="more" href={archive + "/PUBLIC_WORK.md#reproduce-the-published-search"}>Reproduce the run ↗</a>
+            <p>Three GitHub-hosted machines scored 29 public guides for six topics. A fourth checked each signature and recalculated every score. You can repeat the check on your own computer.</p>
+            <a className="more" href={archive + "/README.md#check-the-work"}>Reproduce the run ↗</a>
           </div>
           <div className="stack">
             <p className="eyebrow">What’s next</p>
             <h2>From ranking to AI inference.</h2>
-            <p>The project controlled both machines in this experiment. Running models on independent hardware raises harder questions about privacy, different processors and how to verify an answer. Distributed AI inference remains a research goal.</p>
+            <p>We controlled all four machines. Running models on independently operated hardware raises questions about privacy, different processors and how to verify an answer. Distributed AI inference remains a research goal.</p>
             <a className="more" href={source + "/packages/jgc-node/docs/BACK-CHECKER-ARCHITECTURE.md"}>Read the verification design ↗</a>
           </div>
         </div>

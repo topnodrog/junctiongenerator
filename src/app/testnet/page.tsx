@@ -19,7 +19,7 @@ export default function Testnet() {
         <h2>Test a connection</h2>
         <p><Link href="/downloads">Join the Windows soak</Link> to check sync, restart and reconnect without a wallet. Anyone can run the offline check. Live sessions use private invitations.</p>
         <h2 id="replay">What ran</h2>
-        <p>In a <Link href="/review">document search experiment</Link>, two GitHub-hosted machines scored public files. A verifier replayed the work before recording it in one isolated test block. The original public pilot servers have retired.</p>
+        <p>In a separate <Link href="/review">document search experiment</Link>, three GitHub-hosted machines scored public files. A fourth verified the results and checked that one isolated test block survived a restart. The original public pilot servers have retired.</p>
         <h2>What remains open</h2>
         <p>JGC mainnet has not launched. Launch work is paused. The project still needs independent review, sustained testing and signed evidence. There is no token sale or production reward program.</p>
         <div className="links"><Link href="/review#readiness">Check the launch record →</Link><Link href="/whitepaper">Read the concept paper →</Link><Link href="/downloads">Software and release history →</Link></div>

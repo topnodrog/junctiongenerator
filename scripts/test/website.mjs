@@ -1,6 +1,7 @@
 // Exercise the production response, including Next's proxy and generated script tags.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { setTimeout as pause } from "node:timers/promises";
 
@@ -47,14 +48,30 @@ try {
   assert.match(home, /Decentralized AI computing infrastructure/);
   assert.match(home, /Distributed AI inference remains a research goal/);
   assert.match(home, /174 scores matched/);
+  for (const [system, count] of [["Windows", 10], ["macOS", 10], ["Linux", 9]]) {
+    assert.ok(home.includes(`<strong>${system}</strong>${count} guides`), system);
+  }
+  assert.ok(home.includes('href="/review#results"'));
   assert.match(home, /Cloudflare for security/);
   assert.match(home, /type="file"/);
   assert.match(home, /type="search"/);
   assert.match(home, /STORAGE-RECOVERY\.md#L33-L35/);
   assert.doesNotMatch(home, /mining|faucet|airdrop|wallet|web3/i);
   const review = await page("/review");
-  assert.match(review, /49243071258\/attempts\/1/);
-  assert.match(review, /guide-results\.json/);
+  const record = readFileSync("docs/evidence/guide-pilot/README.md", "utf8");
+  const matches = [...record.matchAll(/^\| ([^|]+) \| \[([^\]]+)\]\((https:\/\/github\.com\/[^)]+)\) \|$/gm)];
+  assert.equal(matches.length, 6);
+  assert.ok(review.includes('id="results"'));
+  for (const [, topic, title, url] of matches) {
+    assert.ok(review.includes(`<td>${topic}</td><td><a href="${url}">${title}`), topic);
+  }
+  for (const html of [home, review]) {
+    assert.match(html, /52135083230\/attempts\/2/);
+    assert.match(html, /guide-pilot\/README\.md#check-the-work/);
+    assert.doesNotMatch(html, /wss?:\/\/|publicKey|taskCommitment|49243071258/);
+  }
+  assert.match(review, /52227299726\/attempts\/1/);
+  assert.match(review, /guide-pilot\/guide-replay\.json/);
   assert.match(review, /Mainnet remains blocked/);
   const history = await page("/testnet");
   assert.match(history, /deployer wallet is compromised/);

@@ -14,7 +14,7 @@ export default function Community() {
       <header className="intro" id="join">
         <p className="eyebrow">Contribute</p>
         <h1>Check a result.</h1>
-        <p className="lead">Reproduce the <Link href="/review">two-machine ranking experiment</Link>, review the verification design or test search with a few invented lines. Tell us what you expected and what you saw.</p>
+        <p className="lead">Reproduce the <Link href="/review">guide search</Link>, review the verification design or test search with a few invented lines. Tell us what you expected and what you saw.</p>
         <div className="actions"><a className="button" href={repository + "/issues/new/choose"}>Report an issue ↗</a><a href={repository}>Read the code ↗</a></div>
       </header>
       <article className="prose">

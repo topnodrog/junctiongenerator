@@ -8,9 +8,9 @@
 
 ## What runs today
 
-In a [published experiment](https://github.com/topnodrog/junctiongenerator/actions/runs/49243071258/attempts/1), a Linux machine ranked 19 public guides and a Windows machine ranked 10 more. A third job recalculated all 174 scores for six topics. A Windows replay checked that the result survived a restart.
+In a [recorded search](https://github.com/topnodrog/junctiongenerator/actions/runs/52135083230/attempts/2), Windows and macOS each scored ten public guides and Linux scored nine. A fresh Windows machine checked all three signatures, recalculated all 174 scores and verified that one isolated test block survived a restart. A [second run](https://github.com/topnodrog/junctiongenerator/actions/runs/52227299726/attempts/1) returned the same scores.
 
-[Read the method and verify the signed batches](https://github.com/topnodrog/junctiongenerator/blob/5b616ddfbe31c8f41ccc0412b56e4cf83a5695bf/docs/PUBLIC_WORK.md). The project controlled these GitHub-hosted runners. The result establishes reproducibility for this calculation only. Independent operation, private inputs and general AI inference need separate evidence.
+[Open the six top matches](docs/evidence/guide-pilot/README.md) or [replay the check offline](docs/evidence/guide-pilot/README.md#check-the-work). The project controlled these GitHub-hosted machines. The calculation is reproducible. Independent operation, private inputs and general AI inference need separate evidence.
 
 - [Work assignment](docs/mainnet/ASSIGNED_WORK.md) covers job commitments, worker leases and deterministic replay.
 - [Verification research](packages/jgc-node/docs/BACK-CHECKER-ARCHITECTURE.md) explores how hardware differences affect the checks a verifier can make.
