@@ -16,7 +16,7 @@ organization-wide API token.
 | Port | Bind | Exposure | Purpose |
 | --- | --- | --- | --- |
 | 80/TCP | Caddy | public | ACME HTTP-01 only |
-| 443/TCP | Caddy | public | WSS P2P + `/healthz`, `/explorer`, `/balance` |
+| 443/TCP | Caddy | public | WSS P2P + `/healthz`, aggregate `/explorer` |
 | 19444 | node container → host loopback | never public | authenticated P2P WebSocket |
 | 7777 | node container → host loopback | never public | private operator `/status` |
 | 7778 | node container → host loopback | never public | narrow public-read listener |

@@ -19,7 +19,7 @@ services:
       JGC_P2P_PORT: "19444"
       JGC_STATUS_HOST: "127.0.0.1"
       JGC_STATUS_PORT: "7777"
-      # Narrow public-read listener: /healthz, /explorer, /balance only.
+      # Public listener for health and aggregate explorer data only.
       JGC_PUBLIC_API_HOST: "0.0.0.0"
       JGC_PUBLIC_API_PORT: "7778"
       JGC_DATA_DIR: "/data"

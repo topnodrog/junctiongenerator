@@ -107,10 +107,10 @@ The probe opens each public WSS endpoint and records reachability and latency.
 It does not claim that private status, chain height, backups, or billing are
 healthy.
 
-Public chain and supply-conservation snapshot:
+Check the local node and start a separate aggregate history
 
 ```powershell
-npm run collect-soak-evidence -- --append .tmp/pilot-evidence/public-soak.jsonl
+npm run collect-soak-evidence -- --append .tmp/pilot-evidence/aggregate-soak.jsonl
 ```
 
 After an approved recoverable reset, retain the pre-reset failed snapshot and
@@ -120,15 +120,20 @@ identities, correct producer roles, and a newly produced block before resuming
 the measured soak window. A fresh chain may initially warn that there are not
 enough recent blocks to measure timing; that warning clears as the window fills.
 
-This read-only collector records the canonical explorer snapshot and checks the
-frozen network identity, ten-minute target, 144-block settlement cadence,
-recent tip continuity, epoch progress, participation totals, zero-premine
-claims, and supply conservation. Supply conservation compares all canonical
-UTXO value plus the pending reward pool against consensus-scheduled emission at
-the current height. Keep the JSON Lines history for the full soak so block
-timing, settlements, participant growth, and any warning or failure remain
-auditable. The output is sanitized public chain data, but it still belongs in
-`.tmp` unless a reviewed evidence excerpt is deliberately published.
+The collector defaults to `http://127.0.0.1:7777/explorer`. For a separate
+public listener specify its port with `--url`. Use HTTPS away from loopback.
+Redirects, credentials and query parameters are refused. Keep private URLs
+out of command lines.
+
+It checks network identity, cadence, recent links, aggregate weights,
+settlement progress and scheduled supply. An old response with per-key rows
+is reduced to totals in memory. Reports retain only the source type. They
+cannot establish who participated or how many machines ran.
+
+Keep earlier reports and histories private. They may contain individual
+addresses and connection details. Start a fresh history after upgrading
+and keep all observations in `.tmp` for review. The archived monitor that
+expects named participants cannot infer them from these summaries.
 
 For a manual or offline fallback, copy
 `deploy/ops/pilot-readiness.template.json` to a private working location,

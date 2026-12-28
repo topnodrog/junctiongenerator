@@ -22,7 +22,7 @@
  *  - `Access-Control-Allow-Private-Network` is emitted only for an allowlisted
  *    origin on a loopback-bound server, so arbitrary sites cannot use the
  *    browser as a private-network proxy.
- *  - The optional public API is read-only: /healthz, /explorer and /balance.
+ *  - Public reads are limited to /healthz and the aggregate /explorer.
  *    No key material, configuration or operator status is exposed.
  *
  * Dependency-free (Node's built-in `http`) so it adds nothing to the node's
@@ -31,7 +31,8 @@
 
 import { createHash, timingSafeEqual } from "crypto";
 import { createServer, type Server, type IncomingMessage, type ServerResponse } from "http";
-import type { AddressBalance, ExplorerSnapshot } from "./public-testnet-api.js";
+import type { AddressBalance } from "./public-testnet-api.js";
+import { explorerSummary, type ExplorerSummary } from "./explorer-summary.js";
 
 /**
  * The snapshot served at GET /status. All money fields are pre-formatted decimal
@@ -90,9 +91,10 @@ export interface StatusServerOptions {
   host?: string;
   /** Optional, deliberately narrow public testnet API. `/status` stays private. */
   publicApi?: {
-    explorer(): ExplorerSnapshot | Promise<ExplorerSnapshot>;
-    balance(address: string): AddressBalance | Promise<AddressBalance>;
+    explorer(): ExplorerSummary | Promise<ExplorerSummary>;
   };
+  /** Address queries stay on the operator's private loopback listener. */
+  localBalance?(address: string): AddressBalance | Promise<AddressBalance>;
   /** Exact browser origins allowed to read responses cross-origin. */
   allowedOrigins?: readonly string[];
   /** Bearer token required for private /status routes. Never sent by browsers. */
@@ -180,7 +182,7 @@ function bearerMatches(req: IncomingMessage, expected: string): boolean {
  * Routes (GET only, plus OPTIONS preflight):
  *   GET  /healthz  → { ok: true }   (liveness, no wallet data)
  *   GET  /explorer → public chain snapshot (when configured)
- *   GET  /balance  → public address balance (when configured)
+ *   GET  /balance  → local address lookup (private loopback only)
  *   GET  /status   → NodeStatus JSON (private; loopback by default)
  *   GET  /         → alias of /status (private)
  */
@@ -220,7 +222,12 @@ export function startStatusServer(
       return;
     }
 
-    const url = new URL(req.url ?? "/", "http://127.0.0.1");
+    let url: URL;
+    try {
+      url = new URL(req.url ?? "/", "http://127.0.0.1");
+    } catch {
+      return sendJson(res, 400, { error: "invalid request" });
+    }
     const path = url.pathname;
 
     if (path === "/healthz") {
@@ -229,22 +236,28 @@ export function startStatusServer(
     }
 
     if (opts.publicApi && path === "/explorer") {
-      Promise.resolve(opts.publicApi.explorer())
-        .then((snapshot) => sendJson(res, 200, snapshot))
-        .catch((err: unknown) => sendJson(res, 503, {
-          error: err instanceof Error ? err.message : String(err),
-        }));
+      Promise.resolve()
+        .then(() => opts.publicApi!.explorer())
+        .then(snapshot => sendJson(res, 200, explorerSummary(snapshot)))
+        .catch(() => sendJson(res, 503, { error: "summary unavailable" }));
       return;
     }
 
-    if (opts.publicApi && path === "/balance") {
+    if (path === "/balance" && loopback && privateRoutesAllowed && opts.localBalance) {
+      if (!isLoopbackHost((req.headers.host ?? "").replace(/:\d+$/, ""))) {
+        return sendJson(res, 404, { error: "not found" });
+      }
+      if (cors.originPresent || req.headers["sec-fetch-site"] === "cross-site") {
+        return sendJson(res, 403, { error: "local requests only" });
+      }
+      if (opts.statusToken && !bearerMatches(req, opts.statusToken)) {
+        return sendJson(res, 401, { error: "unauthorized" });
+      }
       const address = url.searchParams.get("address") ?? "";
       Promise.resolve()
-        .then(() => opts.publicApi!.balance(address))
+        .then(() => opts.localBalance!(address))
         .then((balance) => sendJson(res, 200, balance))
-        .catch((err: unknown) => sendJson(res, 400, {
-          error: err instanceof Error ? err.message : String(err),
-        }));
+        .catch(() => sendJson(res, 400, { error: "balance unavailable" }));
       return;
     }
 

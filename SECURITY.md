@@ -44,6 +44,6 @@ This is a commitment of intent, not legal advice. Independent reviewers addition
 ## Hard rules
 
 - Never commit a private key, seed phrase, keystore, bearer token, Turnstile secret, database credential or cloud token.
-- Never expose `/status` (node status port 7777) to the public internet; only `/healthz`, `/explorer`, `/balance` and the P2P WebSocket may be routed.
+- Route only `/healthz`, aggregate `/explorer` and the P2P WebSocket. Keep `/status` and `/balance` private. Older reports and logs may contain addresses or operator details. Review them privately before sharing any excerpt.
 - Never waive a mainnet gate. Gate evidence must be signed and reproducible ([`docs/mainnet/GATE_CLOSURE_PROTOCOL.md`](docs/mainnet/GATE_CLOSURE_PROTOCOL.md)).
 - Never rewrite chain history. Before economic activation, abandon the chain ID and create a new reviewed genesis; after activation, use a versioned consensus upgrade.

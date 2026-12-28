@@ -35,7 +35,7 @@ Any web page could answer a PNA preflight and read `http://127.0.0.1:7777/status
 
 ### H-02 — Private status reachable on a public bind (High, fixed)
 
-`compose.testnet.yml`, the legacy seed deployments and `Dockerfile` all set `JGC_STATUS_HOST=0.0.0.0`. `/status` and `/` shared that listener with the public `/explorer` route. A reverse-proxy misconfiguration (or a published port) would leak operator state. Fix: private routes return `404` on any non-loopback bind; `JGC_PUBLIC_API_PORT` starts a second, `publicApiOnly` listener with just `/healthz`, `/explorer`, `/balance`; explicit `statusToken` is mandatory if an operator deliberately re-enables private status remotely. `deploy/selfhosted/Caddyfile` also hard-blocks `/status`.
+Older deployments shared one port for operator status and public data. The separate `JGC_PUBLIC_API_PORT` listener serves only `/healthz` and aggregate `/explorer`. The private listener allows balance queries only on loopback. An operator must set a token to enable remote status. The self-hosted Caddy configuration blocks both private routes.
 
 ### H-03 — Placeholder Groth16 verifying keys were launchable (Critical → enforced blocker, fixed at the gate)
 
