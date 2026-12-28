@@ -65,19 +65,21 @@ async function validate(context, batches, saved) {
       "Incomplete guide verification.");
     const record = { format: "jg-guide-ci/v1", revision: context.revision, id: context.id, attempt: context.attempt,
       timestamp: block.header.timestamp, blockHash: node.getChainInfo().tipHash, batches };
-    return { result, bytes: Buffer.from(JSON.stringify(record) + "\n"), blockHash: record.blockHash };
+    return { result, bytes: Buffer.from(JSON.stringify(record) + "\n"), blockHash: record.blockHash, block };
   } finally { await server.close(); }
 }
 
 export const collect = (context, batches) => validate(context, batches);
-export async function replay(bytes, expectedHash) {
+export async function verifiedReplay(bytes, expectedHash) {
   check(bytes.length <= 128 * 1024 && hash(bytes) === expectedHash, "Check the published record hash.");
   const record = JSON.parse(bytes.toString("utf8"));
   check(record.format === "jg-guide-ci/v1", "Wrong record version.");
   const checked = await validate(record, record.batches, record);
   check(checked.bytes.equals(bytes), "Unexpected record contents.");
-  return checked.result;
+  return checked;
 }
+
+export const replay = async (bytes, expectedHash) => (await verifiedReplay(bytes, expectedHash)).result;
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   console.log = console.debug = console.info = console.warn = console.error = () => {};

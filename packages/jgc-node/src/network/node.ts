@@ -202,10 +202,11 @@ export const MAX_ADDR_PER_MESSAGE = 100;
 interface MempoolEntry { tx: Transaction; fee: bigint; size: number; }
 
 type HeaderSync =
-  | { phase: "headers"; timer: NodeJS.Timeout }
+  | { phase: "headers"; after: number; timer: NodeJS.Timeout }
   | { phase: "blocks"; remaining: Hash256[]; cursor: Hash256; pending?: Set<Hash256>; timer?: NodeJS.Timeout };
 
 const DEFAULT_PEER_SYNC_TIMEOUT_MS = 60_000;
+const MAX_LOCATOR_HASHES = 64;
 
 export class JGCNode extends EventEmitter {
   readonly config: NodeConfig;
@@ -749,9 +750,11 @@ export class JGCNode extends EventEmitter {
     if (peer.info.advertisedUrl) this.addAddr(peer.info.advertisedUrl);
     await peer.send(this.buildMessage(MT.GETADDR, {}));
 
-    // If peer is ahead of us, request headers (headers-first sync).
-    if (peer.info.startHeight > this.chain.tipHeight && !this.headerSync.has(peer)) {
-      await this.requestSyncHeaders(peer, this.chain.tipHash);
+    // A different tip at the same height can become the heavier branch on the next block.
+    const split = peer.info.startHeight === this.chain.tipHeight && this.chain.tipHeight > 0
+      && !this.chain.blocks.has(peer.info.bestBlock);
+    if ((peer.info.startHeight > this.chain.tipHeight || split) && !this.headerSync.has(peer)) {
+      await this.requestSyncHeaders(peer);
     }
   }
 
@@ -1108,9 +1111,11 @@ export class JGCNode extends EventEmitter {
     payload: { fromHashes: Hash256[] },
   ): Promise<void> {
     const headers: BlockHeader[] = [];
-    // Find the best known hash from the locator.
+    // A remembered side branch has no active successor. Keep looking for the shared ancestor.
+    if (!Array.isArray(payload?.fromHashes) || payload.fromHashes.length > MAX_LOCATOR_HASHES) return;
     for (const fromHash of payload.fromHashes) {
-      if (this.chain.headers.has(fromHash)) {
+      const header = this.chain.headers.get(fromHash);
+      if (header && this.chain.heightIndex.get(header.height) === fromHash) {
         // Send up to 2000 headers from this point.
         let hash = fromHash;
         for (let i = 0; i < 2000; i++) {
@@ -1142,18 +1147,31 @@ export class JGCNode extends EventEmitter {
     if (sync?.phase === "blocks") return;
     clearTimeout(sync?.timer);
     this.headerSync.delete(peer);
+    if (!Array.isArray(payload?.headers) || payload.headers.length > 2000) return;
+    const end = payload.headers.at(-1);
+    if (!end) {
+      // An older seed may stop at a remembered but inactive tip. Retry from genesis once.
+      if (sync?.after === -1 && this.chain.tipHeight > 0) {
+        await this.requestSyncHeaders(peer, this.chain.heightIndex.get(0)!);
+      }
+      return;
+    }
     const wanted: Hash256[] = [];
     for (const header of payload.headers) {
       const hash = hashBlockHeader(header);
       if (!this.chain.blocks.has(hash)) wanted.push(hash);
     }
+    const cursor = hashBlockHeader(end);
     if (wanted.length > 0) {
       this.headerSync.set(peer, {
         phase: "blocks",
         remaining: wanted,
-        cursor: hashBlockHeader(payload.headers[payload.headers.length - 1]),
+        cursor,
       });
       await this.requestSyncBatch(peer);
+    } else if (sync && end.height > sync.after && end.height < peer.info.startHeight) {
+      // A page can be entirely local after an interrupted download. Only advance.
+      await this.requestSyncHeaders(peer, cursor);
     }
   }
 
@@ -1167,10 +1185,25 @@ export class JGCNode extends EventEmitter {
     return timer;
   }
 
-  private async requestSyncHeaders(peer: PeerConnection, cursor: Hash256): Promise<void> {
+  /** Start with adjacent active blocks, then double the stride back to genesis. */
+  private blockLocator(): Hash256[] {
+    const hashes: Hash256[] = [];
+    let step = 1;
+    for (let h = this.chain.tipHeight; h > 0 && hashes.length < MAX_LOCATOR_HASHES - 1; h -= step) {
+      hashes.push(this.chain.heightIndex.get(h)!);
+      if (hashes.length >= 10) step *= 2;
+    }
+    hashes.push(this.chain.heightIndex.get(0)!);
+    return hashes;
+  }
+
+  private async requestSyncHeaders(peer: PeerConnection, cursor?: Hash256): Promise<void> {
     if (this.peers.get(peer.info.peerId) !== peer) return;
-    this.headerSync.set(peer, { phase: "headers", timer: this.syncResponseDeadline(peer) });
-    await peer.send(this.buildMessage(MT.GETHEADERS, { fromHashes: [cursor] }));
+    const after = cursor ? this.chain.headers.get(cursor)!.height : -1;
+    this.headerSync.set(peer, { phase: "headers", after, timer: this.syncResponseDeadline(peer) });
+    // Later pages follow the peer's branch even before it becomes our active chain.
+    const fromHashes = cursor ? [cursor] : this.blockLocator();
+    await peer.send(this.buildMessage(MT.GETHEADERS, { fromHashes }));
   }
 
   private advanceSyncBatch(peer: PeerConnection, block: Block): void {

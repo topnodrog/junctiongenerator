@@ -3,7 +3,7 @@ import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { check, work } from "./batch.mjs";
 import { testNode } from "./network.mjs";
-import { collect, hash, hostedRound, publicBatch, read, replay, workers } from "./replay.mjs";
+import { collect, hash, hostedRound, publicBatch, read, workers } from "./replay.mjs";
 
 const { GITHUB_SHA: revision, GITHUB_RUN_ID: id, GITHUB_RUN_ATTEMPT: attempt, RUNNER_OS: os,
   GITHUB_STEP_SUMMARY: summary, RUNNER_TEMP: temp } = process.env;
@@ -33,7 +33,8 @@ if (process.argv[2] === "score") {
   });
   const { bytes, blockHash } = await collect(context, batches);
   const digest = hash(bytes);
-  const result = await replay(bytes, digest);
+  const { recover } = await import("./recovery.mjs");
+  const { result, report } = await recover(bytes, digest);
   writeFileSync(join(temp, "guide-replay.json"), bytes, { flag: "wx" });
   announce("## Three signed batches verified on a separate Windows runner\n");
   announce("Windows, macOS and Linux ranked 29 public guides for six topics. The reviewer reproduced all 174 scores and the isolated test block after restart.\n");
@@ -45,6 +46,12 @@ if (process.argv[2] === "score") {
     announce("- " + topic + " · [" + path.split("/").at(-1) + "](https://github.com/topnodrog/junctiongenerator/blob/" + result.revision + "/" + path + ")");
   }
   announce("\nTest block " + blockHash + "\n");
+  announce("### Single-host recovery on the Windows reviewer\n");
+  announce("The original guide block survived a fork, loss of the first source, backup restore and offline reopens. Later blocks use simulated contributions.\n");
+  for (const { height, hash, nodes } of report.checkpoints) {
+    announce("- Settlement " + height + " · " + nodes + " local nodes · " + hash);
+  }
+  process.stdout.write("Local recovery " + JSON.stringify(report) + "\n");
   announce("Download guide-replay-" + attempt + " and check guide-replay.json against SHA-256 " + digest + "\n");
   announce("Project-controlled jobs with simulated weights. No volunteers, live seed, payment or launch approval.");
   process.stdout.write("guide-replay.json SHA-256 " + digest + "\n");

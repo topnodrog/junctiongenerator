@@ -47,3 +47,22 @@ Compare the final argument with the SHA-256 printed by the fourth job.
 The replay must return three verified batches, no missing batches, 29
 guides, 174 scores and the six matches above. It rejects an altered block,
 changed scores and results from a different attempt.
+
+## Recover after a split
+
+After the build above, run `node scripts/guide-pilot/recovery.mjs`.
+It replays the saved guide block, then uses simulated contributions on
+loopback. It takes no addresses or keys. In CI the Windows reviewer runs
+the same drill with the three batches from that attempt.
+
+The first source disconnects at height 143. Two local nodes build different
+blocks at 144. The shorter branch must find the common history, follow
+the heavier valid branch and retain it when reopened offline. A backup
+from 143 must catch up and then serve the final stretch. At heights 143,
+287, 431 and 575 the check compares the tip, original guide block, cleared
+reward pool and total issuance. The last check reopens all three stores.
+
+The report prints public hashes, counts and measured elapsed time.
+Only the guide scores represent useful work. Each rehearsal runs in one
+process on one host. It cannot establish independent operators, real
+network uptime or a signed release gate.
