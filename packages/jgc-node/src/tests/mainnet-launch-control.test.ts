@@ -603,6 +603,11 @@ describe("gate closure and signed launch control", () => {
       ...row, at: new Date(Date.parse(row.at) - 7 * 86400000).toISOString(),
     }));
     expect(await check([first, signed({ checkpoints: earlier })])).toBe(false);
+    // Matching totals cannot hide a reward left pending after settlement.
+    const unsettled = structuredClone(original.checkpoints);
+    unsettled[1].utxoAtoms = String(BigInt(unsettled[1].utxoAtoms) - 1n);
+    unsettled[1].pendingAtoms = "1";
+    expect(await check([first, signed({ checkpoints: unsettled })])).toBe(false);
     for (const change of [{ summarySha256: SHA }, { hostname: "private" }, { accelerated: null }, { checkpoints: [] },
       { accelerated: { ...original.accelerated, hash: SHA } }, { accelerated: { ...original.accelerated, height: 99999 } }]) {
       expect(await check([first, signed(change)])).toBe(false);

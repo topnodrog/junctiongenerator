@@ -151,7 +151,7 @@ Keep the operator contact list, endpoints and full logs offline. The signed gate
 | `accelerated` | Agreed final `{height, hash}` from genesis, or `null` for a host that only observed the real-cadence run |
 | `checkpoints` | One observation per settlement, or `[]` for an acceleration-only host |
 
-Each observation records `at`, monotonic `elapsedMs` since the first observation (zero at the start), `height`, `hash`, `utxoAtoms` and `pendingAtoms`. Supply amounts are nonnegative decimal strings in the smallest unit. Their sum must match issuance through that height. At least two different keys must attest to the same accelerated tip. The real-cadence observers must each measure 72 hours or more on both clocks. Keys prove separate signatures. Verifying the hardware, time sources and operational independence still requires outside review.
+Each observation records `at`, monotonic `elapsedMs` since the first observation (zero at the start), `height`, `hash`, `utxoAtoms` and `pendingAtoms`. Supply amounts are decimal strings in the smallest unit. At each settlement the node clears the pending pool. Every host must report `pendingAtoms` as `"0"` and `utxoAtoms` as the full issuance through that height. At least two different keys must attest to the same accelerated tip. The real-cadence observers must each measure 72 hours or more on both clocks. Keys prove separate signatures. Verifying the hardware, time sources and operational independence still requires outside review.
 
 ### 4.5 Check independent rebuilds
 

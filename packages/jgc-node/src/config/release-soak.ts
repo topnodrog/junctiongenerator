@@ -7,7 +7,6 @@ import { MAINNET_NETWORK, networkGenesisHash } from "./networks.js";
 const minimum = 72 * 60 * 60 * 1000;
 const atLeast = (n: unknown, min: number): n is number => typeof n === "number" && Number.isSafeInteger(n) && n >= min;
 const hash = (s: unknown): s is string => typeof s === "string" && /^(?!0{64})[0-9a-f]{64}$/.test(s);
-const amount = (s: unknown): s is string => typeof s === "string" && /^(0|[1-9]\d{0,29})$/.test(s);
 
 // Reject extra fields, including host labels or network addresses.
 function fields(value: unknown, names: string): boolean {
@@ -82,8 +81,8 @@ export function validSoak(
         const at = utc(row.at);
         if (!(at > previous) || !atLeast(row.elapsedMs, elapsed + 1) || (!j && row.elapsedMs !== 0)
             || row.height !== points[j].height || row.hash !== points[j].hash
-            || !amount(row.utxoAtoms) || !amount(row.pendingAtoms)
-            || BigInt(row.utxoAtoms) + BigInt(row.pendingAtoms) !== getCumulativeSupply(row.height + 1)) return false;
+            // Every checkpoint follows settlement, when the pending pool resets.
+            || row.pendingAtoms !== "0" || row.utxoAtoms !== String(getCumulativeSupply(row.height + 1))) return false;
         earliest[j] = Math.min(earliest[j], at);
         latest[j] = Math.max(latest[j], at);
         previous = at;
