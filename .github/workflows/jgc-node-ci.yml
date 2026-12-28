@@ -125,8 +125,12 @@ jobs:
           cache-dependency-path: packages/jgc-node/package-lock.json
       - run: npm ci
       - run: npm run typecheck
-      - run: npm test -- --ci
+      - name: Run all node suites
+        run: npm test -- --ci --json --outputFile="${{ runner.temp }}/jgc-node-tests.json"
       - run: npm run build
+      - name: Check suite coverage
+        id: suites
+        run: node scripts/check-ci-suites.mjs "${{ runner.temp }}/jgc-node-tests.json"
       - name: Wallet-free observer, restart and interrupted watch
         run: node --test scripts/soak/observer.test.mjs
       - name: Gemini monitor review boundaries
@@ -137,7 +141,7 @@ jobs:
         if: runner.os == 'Windows'
         timeout-minutes: 1
         run: node scripts/card-session-lock-smoke.mjs
-      - name: Consensus and genesis vectors
+      - name: Consensus and genesis vectors / ${{ steps.suites.outputs.digest }}
         run: npm test -- --ci --runTestsByPath src/tests/canonical.test.ts src/tests/network-identity.test.ts
       - name: Reject unverified Windows observer connections
         if: runner.os == 'Windows'
