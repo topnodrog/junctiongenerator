@@ -39,13 +39,21 @@ export async function checkBrowser(base) {
     assert.ok(await link.innerText() === recipient);
     assert.ok((await link.getAttribute("href")).split("?")[0] === "mailto:" + recipient);
     await page.goto(base);
+    await page.getByRole("link", { name: /Six top matches/ }).click();
+    await page.waitForURL(base + "/review#results");
+    const picks = page.getByRole("table", { name: "Which guide should I read?" });
+    await picks.waitFor();
+    assert.equal(await picks.getByRole("link").count(), 6);
+    await page.goto(base);
     const search = page.getByRole("searchbox");
     const result = page.locator(".result");
     await page.getByRole("button", { name: "Next match" }).click();
     await result.getByText("Recovering a failed write").waitFor();
-    for (const width of [1365, 390]) {
+    for (const width of [1365, 801, 390, 320]) {
       await page.setViewportSize({ width, height: 820 });
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      assert.ok(await page.locator(".workers strong").evaluateAll(labels =>
+        labels.length === 3 && labels.every(el => el.scrollWidth <= el.clientWidth)));
       await page.evaluate(axe.source);
       const violations = await page.evaluate(async () => (await window.axe.run()).violations.map(v => v.id));
       assert.deepEqual(violations, []);

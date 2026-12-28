@@ -8,7 +8,7 @@ import "./globals.css";
 const outfit = localFont({ src: "./fonts/Outfit-Variable.ttf", variable: "--outfit", weight: "100 900" });
 const mono = localFont({ src: "./fonts/JetBrainsMono-Variable.ttf", variable: "--mono", weight: "100 800" });
 const title = "Junction Generator | Decentralized AI computing infrastructure";
-const description = "Junction Generator is developing decentralized AI computing infrastructure. See a verified workload across two machines and explore our open-source tools.";
+const description = "Junction Generator is developing decentralized AI computing infrastructure. Replay a document search across Windows, macOS and Linux.";
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://junctiongenerator.net"),
