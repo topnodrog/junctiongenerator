@@ -12,7 +12,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { open } from "node:fs/promises";
 import { createHash } from "node:crypto";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const packageRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
@@ -28,14 +28,15 @@ function readJson(path) {
   if (!existsSync(path)) return null;
   try {
     return JSON.parse(readFileSync(path, "utf8"));
-  } catch (error) {
-    throw new Error(`${path} is not valid JSON: ${error.message}`);
+  } catch {
+    throw new Error("Cannot read a launch input as JSON. Check the policy, ledger, registry and record locally.");
   }
 }
 
 const defaultDir = resolve(packageRoot, "deploy", "selfhosted");
 const policy = readJson(resolve(flag("--policy", resolve(defaultDir, "launch-policy.json"))));
-const ledger = readJson(resolve(flag("--ledger", resolve(defaultDir, "gate-evidence.json"))));
+const ledgerPath = resolve(flag("--ledger", resolve(defaultDir, "gate-evidence.json")));
+const ledger = readJson(ledgerPath);
 const proofRegistry = readJson(resolve(flag("--proof-registry", resolve(defaultDir, "proof-registry.json"))));
 const launchRecord = readJson(resolve(flag("--record", resolve(defaultDir, "mainnet-launch-record.json"))));
 
@@ -55,11 +56,14 @@ if (artifactPath) {
     } finally {
       await file.close();
     }
-  } catch (error) {
-    artifactError = `cannot read the supplied release artifact: ${error.message}`;
+  } catch {
+    artifactError = "cannot read the supplied release artifact";
   }
 }
-const evaluation = control.evaluateLaunchRequest({ policy, launchRecord, ledger, proofRegistry, artifactSha256 });
+const evaluation = await control.evaluateLaunchRequest({
+  policy, launchRecord, ledger, proofRegistry, artifactSha256,
+  evidenceRoot: resolve(flag("--evidence-root", dirname(ledgerPath))),
+});
 const report = {
   schemaVersion: 1,
   generatedAt: new Date().toISOString(),
