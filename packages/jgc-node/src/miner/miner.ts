@@ -95,10 +95,12 @@ export function generateContribution(
   tflopsWeight:    number,
   epochBlockIndex: number,
   blockHeight:     number = epochBlockIndex,  // sign against block HEIGHT (what validation checks)
+  taskCommitment = createHash("sha3-256").update(randomBytes(32)).digest("hex"),
 ): MinerComputeContribution {
-  // Task commitment: hash of the task parameters (model weights, batch, …).
-  // Regtest: random 32 bytes; mainnet: SHA3-256 of the actual task bundle.
-  const taskCommitment = createHash("sha3-256").update(randomBytes(32)).digest("hex");
+  // A caller can bind a separately verified result instead of a random fixture.
+  if (typeof taskCommitment !== "string" || !/^[0-9a-f]{64}$/.test(taskCommitment)) {
+    throw new Error("invalid task commitment");
+  }
 
   // SIMNET ONLY: build a research receipt to exercise transport and accounting.
   // It is not evidence that the claimed work occurred and strict mode rejects it.
