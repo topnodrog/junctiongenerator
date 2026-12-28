@@ -27,6 +27,9 @@ The cross-platform CI check uses disposable hosted jobs. Their public test batch
 
 ## Replay the public calculation
 
+The [archived example](../../../../docs/evidence/guide-pilot/README.md) includes
+all three disposable worker results and a command with the original checksum.
+
 Use a successful [node workflow](https://github.com/topnodrog/junctiongenerator/actions/workflows/jgc-node-ci.yml) on a pull request or main. Windows, macOS and Linux each sign one batch covering 10, 10 and 9 public guides respectively. A fourth job on Windows must receive all three. It checks the signatures, recalculates six scores per guide, includes the receipts in an isolated test block and checks the same block after restarting an observer.
 
 1. Open **Check three guide batches on a fresh Windows runner**. Copy the 64-character SHA-256 for `guide-replay.json` from the job output. Download the matching `guide-replay-<attempt>` artifact and extract it. The ZIP has a different checksum.

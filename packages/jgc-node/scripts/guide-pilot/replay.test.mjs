@@ -7,7 +7,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { work } from "./batch.mjs";
 import { testNode } from "./network.mjs";
-import { collect, hash, hostedRound, publicBatch, replay } from "./replay.mjs";
+import { collect, hash, hostedRound, publicBatch, read, replay } from "./replay.mjs";
 
 console.debug = console.log = console.warn = console.info = console.error = () => {};
 const context = { revision: "ab".repeat(20), id: "73", attempt: "2" };
@@ -15,6 +15,14 @@ const round = hostedRound(context);
 const node = testNode();
 const batches = [1, 2, 3].map(slot =>
   publicBatch(work(round, slot, node.getChainInfo(), node.getCurrentDifficultyBits())));
+
+test("the archived hosted calculation still replays with its published checksum", async () => {
+  const record = read(new URL("../../../../docs/evidence/guide-pilot/guide-replay.json", import.meta.url), 128 * 1024);
+  const result = await replay(record, "836ceb4a1f1d8c1b323963a3b251a543cc9cf09bda0bd1a4691d5305f3444eeb");
+  assert.equal(result.revision, "c11f6b9602b8ea354ac57b1e1a8534f59935c9ac");
+  assert.deepEqual(result.missing, []);
+  assert.equal(Object.keys(result.best).length, 6);
+});
 
 test("three separate assignments reproduce the exact isolated block, all scores and recommendations", async () => {
   const { bytes, result } = await collect(context, batches);
