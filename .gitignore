@@ -40,6 +40,10 @@ packages/*/.tmp/
 packages/jgc-node/data/
 packages/jgc-node/testnet-data/
 packages/jgc-node/run-testnet.ps1
+participant-identity.json
+observations-*.jsonl
+jgc-seed-*.tar.gz*
+jgc-seed-[0-9]*Z-*/
 
 # scripts staging (2BDeleted = pending review for removal)
 scripts/2BDeleted/

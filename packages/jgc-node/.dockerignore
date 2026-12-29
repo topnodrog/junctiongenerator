@@ -3,5 +3,11 @@ dist
 data
 rust/target
 rust/pkg
-*.keystore.json
+**/*.keystore.json
 *.log
+.tmp
+**/.env*
+**/participant-identity.json
+**/observations-*.jsonl
+**/jgc-seed-*
+deploy/selfhosted/inventory.json
