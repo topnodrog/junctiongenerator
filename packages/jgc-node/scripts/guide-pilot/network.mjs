@@ -125,11 +125,10 @@ export async function run(options) {
   return { result: review(offline, round, lines ?? [reply]), reply };
 }
 
-// Reserve one of the normal four same-host connections for the operator.
+// A relay can see one host. Leave room for the operator and one observer.
 export function groups(count) {
   const slots = Array.from({ length: count }, (_, i) => i + 1);
-  const half = Math.ceil(count / 2);
-  return count <= 3 ? [slots] : [slots.slice(0, half), slots.slice(half)];
+  return Array.from({ length: Math.ceil(count / 2) }, (_, i) => slots.slice(2 * i, 2 * i + 2));
 }
 
 // One computer only. No field seed or external connection.

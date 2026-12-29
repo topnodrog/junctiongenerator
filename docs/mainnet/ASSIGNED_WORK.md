@@ -37,8 +37,8 @@ Those properties need a transactional production store and external checkpoints.
 The legacy `ComputeBroker.completeAssignment` now always returns false. Its
 unbound `ComputeProof` objects cannot authorize assignment payments. The new
 journal is intentionally separate from the running pilot and has no payout API.
-Its `miner` argument must be supplied by an authenticated caller when a remote
-transport is built; accepting a miner name from a request body is insufficient.
+The [HTTPS handoff](#one-worker-over-https) takes the worker identity from
+the operator's pinned assignment. A request cannot choose the payee.
 Inputs are stored in plaintext, so use synthetic or public vectors only.
 
 ## Signed worker results
@@ -53,10 +53,8 @@ stored in the journal and reverified during replay, as well as the computation.
 
 Legacy name-assigned jobs remain a trusted local rehearsal API. Do not expose
 `lease`, `leaseToKey`, or unsigned `complete` directly to untrusted clients.
-This increment authenticates results; it does not authenticate the dispatcher,
-authorize worker enrollment, provide transport confidentiality or prevent a
-malicious storage operator from replacing history. Remote APIs still need
-authorization, request-size limits, rate limits and secure transport.
+The operator controls enrollment and storage. Signed results alone cannot
+prevent a malicious storage operator from replacing history.
 
 ## Funded reservation rehearsal
 
@@ -118,11 +116,45 @@ payout verification) and reconciles across:
 - chain reorganizations where the settlement tx returns to the mempool and re-confirms once on the winning branch (`pending_reconfirm` -> `confirmed`), and
 - chain reorganizations where the winning branch double-spends the buyer's funding UTXO (`orphaned_invalid`).
 
-Remaining work to close `usefulServices` in [`gate-status.json`](gate-status.json):
-authenticated HTTP/P2P remote dispatch transport, encrypted storage contracts
-with availability challenges/replication/repair, reviewed non-simulation work
-proofs, and signed gate evidence once ready. Verifying the bounded dot-product
-output proves correctness of this small calculation, not that a particular
-machine spent time or energy doing it. It does not establish general LLM
-correctness, useful demand, storage service, permissionless consensus, or
-mainnet readiness.
+## One worker over HTTPS
+
+[`work-dispatch.ts`](../../packages/jgc-node/src/broker/work-dispatch.ts)
+lets a designated worker collect one buyer-authorized testnet assignment and
+return a signed answer. To reproduce the exchange locally, run this from
+`packages/jgc-node` with the locked dependencies and OpenSSL installed.
+
+```text
+npm test -- --ci --runTestsByPath src/tests/work-dispatch.test.ts src/tests/funded-work.test.ts src/tests/assigned-work.test.ts src/tests/reorg.test.ts
+```
+
+The test creates short-lived certificates, binds only to loopback and uses
+public example vectors and valueless journal credits. It checks that the
+answer survives a restart and that two concurrent submissions credit the
+worker once. No public listener, external deposit or block producer starts.
+
+The operator creates the signed reservation and calls `leaseToKey` locally.
+Use `dispatchAssignment(job, workerPublicKey)` to pin the network, job,
+worker, inputs, lease window and funding terms on both sides. Each side keeps
+its own TLS key private and receives the other side's self-signed certificate
+through a trusted channel. [Node's mutual TLS checks](https://nodejs.org/api/tls.html#tlscreateserveroptions-secureconnectionlistener)
+and an exact certificate match run before a job is shared. The client also
+checks the server hostname. Keep work signing keys separate from TLS keys.
+
+`createWorkDispatchServer` returns an unbound server. The caller controls
+the interface, lifetime and shutdown. `runAssignedWork` fetches the assignment,
+computes the integer dot product and submits only the output and signature.
+The server accepts only `GET` and `POST` at `/v1/assignment`, with at most
+eight requests per ten seconds and an 8 KiB result limit. A completed lease
+returns its identifier, terms digest and result commitment. A retry reports `submitted: false`
+without another credit. A new lease invalidates the previous endpoint.
+
+Use public inputs only. The assigned worker can read the vectors and funding
+terms. The operator can see connection metadata, and the journal holds inputs
+in plaintext. Keep certificates, keys, journal files and individual results
+out of public reports.
+
+The [`usefulServices` gate](gate-status.json) remains open. Separate machines,
+deployment controls, encrypted storage with availability challenges and
+repair, reviewed work proofs and signed evidence still need verification.
+Recomputing this calculation cannot establish independently operated workers,
+commercial demand or model inference.

@@ -77,7 +77,7 @@ async function main({ ask, say, signal }) {
   } else {
     say("This will broadcast up to " + groups(round.count).length + " new testnet blocks. Never run a second producer.");
     check(await ask("Type SOLE PRODUCER only with explicit approval") === "SOLE PRODUCER", "Cancelled.");
-    tip = await coordinate(options, slots => say("Ready for assignments " + slots.join(", ") + " only."));
+    tip = await coordinate(options, slots => say("Call assignments " + slots.join(", ") + " only after prior workers disconnect and reply."));
     say("Confirm the block on a separate observer and review the actual answers before recording success.");
   }
   say("Local offline replay reached " + tip.tipHeight + " " + tip.tipHash);
