@@ -66,6 +66,8 @@ jobs:
         run: node scripts/infra-guard.mjs
       - name: Provider-neutral monitor tests
         run: node --test deploy/selfhosted/monitor.test.mjs
+      - name: Restore a chain-only backup on an isolated seed
+        run: node --test deploy/selfhosted/backup.test.mjs
       - name: Proof registry is still blocked
         run: node scripts/proof-registry-check.mjs --assert-blocked
       - name: Gate evidence status (published to the CI summary)

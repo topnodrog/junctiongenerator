@@ -38,7 +38,7 @@ fine for a rehearsal; it is **not** decentralization evidence.
 | `env.example` | Non-secret configuration template (copy to `.env`, git-ignored). |
 | `install.sh` | Host firewall, permissions and Compose startup. |
 | `verify.sh` | Post-deploy TLS, route, CORS and certificate checks; fails closed. |
-| `backup.sh` | Paused-writer volume archive with SHA-256 checksum. |
+| `backup.sh` | Private chain recovery files and a SHA-256 checksum. |
 | `monitor.mjs` / `monitor.test.mjs` | Dependency-free health/supply checks, no cloud APIs, no model decisions. |
 | `inventory.example.json` | Independent operators, failure domains and `wss://` seed URLs. |
 | `launch-policy.json` | Fail-closed M-of-N Ed25519 launch policy (empty `trustedKeys`). |
@@ -91,10 +91,16 @@ and an `ok: true` infra guard. Any failure is a deployment blocker.
   systemd timer (e.g. every 5 minutes). It polls only `/healthz` and
   `/explorer`, checks the chain ID and `supplyConserved`, and writes local JSON.
   It never pauses anything, never calls a model, and never mutates state.
-- **Backups:** `./backup.sh /var/backups/jgc` pauses the writer, archives the
-  named volume, writes a SHA-256 checksum and unpauses. Store the archive
-  off-host and rehearse a restore before relying on it. Verify the chain ID,
-  genesis hash and reset marker after restore.
+- **Backups** · Run `./backup.sh /var/backups/jgc` with the installation's
+  Compose project name. It pauses one running seed, copies the manifest,
+  blocks, audits and active reset marker, then resumes that seed. Check that
+  the seed is running after any interruption. Keep backups encrypted and
+  private. Older whole-volume archives may include participant keys.
+- **Restore drill** · In the new backup directory, run `sha256sum -c SHA256SUMS`.
+  Extract `chain.tar.gz` into an empty private directory on an isolated machine.
+  Use the same genesis and reset settings. Check the chain ID, height and
+  tip hash against a trusted checkpoint before reconnecting. The node rebuilds
+  its snapshot. Keep identity recovery material separately.
 - **Upgrades:** pin the reviewed commit, deploy the back-checkers first, verify
   height agreement and genesis, then the producer (pilot only). Keep the previous
   image and a verified backup until the new release is stable.
