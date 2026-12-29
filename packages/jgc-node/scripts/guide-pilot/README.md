@@ -19,7 +19,9 @@ Only proceed with explicit permission for the test and release. The operator mus
 3. **Return the answer.** After the new block survives an offline restart, copy the single line beginning `A1.` to the organizer privately. Copy the entire line even if it wraps. It contains public scores and references to the receipt. Do not send logs or screenshots.
 4. **Review.** On another fresh observer, choose **4**, enter the private organizer code and paste one answer per prompt. Press Enter early if someone is missing. Check the trusted hash and seed again. Review uses its own copy of the active chain. Accept the rankings only when every assignment passed. A missing block, changed answer or reused key invalidates the check.
 
-Start only when called. Use at most three simultaneous workers behind one relay. For four workers, run assignments 1 and 2, then 3 and 4. For five, run 1 to 3, then 4 and 5. Wait for the operator before the second group. Results may land in the first six blocks after the checkpoint. If a submitted receipt misses its target, a block is replaced or time runs out, keep the failed result. Confirm a fresh checkpoint with the operator before starting a new round. Never switch off protection to get a pass.
+Start only when called. Workers join in pairs so the operator and one observer can stay connected. For five workers, call 1 and 2, then 3 and 4, then 5. Wait for each group to disconnect and return its answers before calling the next.
+
+Results may land in the first six blocks after the checkpoint. If a submitted receipt misses its target, a block is replaced or time runs out, keep the failed result. Confirm a fresh checkpoint with the operator before starting a new round. Never switch off protection to get a pass.
 
 ## What can be shared
 
