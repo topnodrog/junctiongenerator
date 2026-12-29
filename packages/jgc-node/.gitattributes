@@ -1,0 +1,2 @@
+# Keep the source bytes in the release archive identical across checkouts.
+* text=auto eol=lf

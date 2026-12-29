@@ -88,7 +88,7 @@ export async function successfulAttempt(url: string, commit: string): Promise<Ve
       return tested && completed("Rust/WASM verifier", "ubuntu-latest", "Strict proof admission and complete block validation")
         ? { kind: "node", digest } : null;
     }
-    for (const os of ["ubuntu-22.04", "ubuntu-24.04"]) {
+    for (const os of ["ubuntu-22.04", "ubuntu-24.04", "windows-latest"]) {
       if (!completed("Clean runner build / " + os, os, "Generate the ZIP and dependency inventory")) return null;
     }
     const compare = "Compare independent runner archives and inventories";

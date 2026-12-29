@@ -109,7 +109,7 @@ function releaseJobs(digest?: string) {
   const fixture = rebuildFixture();
   digest ??= hash(SHA + "\n" + hash(fixture["release-manifest"]) + "\n" + hash(fixture.sbom) + "\n");
   return [
-    ...["ubuntu-22.04", "ubuntu-24.04"].map(os => job(43, "Clean runner build / " + os, os, "Generate the ZIP and dependency inventory")),
+    ...["ubuntu-22.04", "ubuntu-24.04", "windows-latest"].map(os => job(43, "Clean runner build / " + os, os, "Generate the ZIP and dependency inventory")),
     job(43, "Compare independent runner archives and inventories", "ubuntu-24.04",
       "Compare every byte of both deliverables", "Rehearse the extracted runner / " + digest),
   ];
@@ -542,7 +542,10 @@ describe("gate closure and signed launch control", () => {
     expect(fetchRun).not.toHaveBeenCalled();
     fetchRun.mockResolvedValueOnce(Response.json({ ...run, path: ".github/workflows/website-ci.yml" }));
     expect(await check(files)).toBe(false);
-    for (const jobs of [releaseJobs(SHA), releaseJobs().slice(1), releaseJobs().slice(0, 2)]) {
+    const complete = releaseJobs();
+    const missingOne = complete.map((_, i) => complete.filter((_, j) => i !== j));
+    const skipped = complete.map(j => j.labels.includes("windows-latest") ? { ...j, conclusion: "skipped" } : j);
+    for (const jobs of [releaseJobs(SHA), ...missingOne, skipped]) {
       fetchRun.mockResolvedValueOnce(Response.json(releaseRun)).mockResolvedValueOnce(jobList(jobs));
       expect(await check(files)).toBe(false);
     }
