@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { TESTNET_GENESIS_HASH as genesis } from "../../dist/config/networks.js";
-import { startP2PServer } from "../../dist/network/transport.js";
+import { dialPeer, startP2PServer } from "../../dist/network/transport.js";
 import { DesignatedBlockProducer } from "../../dist/network/designated-producer.js";
 import { pqAddressFromPublicKey, pqGenerateKeyPair } from "../../dist/crypto/pq-signatures.js";
 import { generateContribution } from "../../dist/miner/miner.js";
@@ -122,18 +122,22 @@ test("one local admission without an actual block never produces an answer", asy
   } finally { await server.close(); }
 });
 
-test("observer-only relay, separate operator and five workers under the normal connection limit", async () => {
-  const relay = testNode();
+async function shareRelay(count, sizes) {
+  const relay = testNode(), observer = testNode();
   let peak = 0;
   relay.on("peer:connect", () => { peak = Math.max(peak, relay.peerCount()); });
   const server = await startP2PServer(relay, 0);
-  const round = createRound(5, 0, genesis);
+  const round = createRound(count, 0, genesis);
   const opts = { round, url: "ws://127.0.0.1:" + server.port, timeout: 10_000 };
   const jobs = [];
   try {
-    const tip = await coordinate(opts, slots => {
+    await dialPeer(observer, opts.url);
+    const tip = await coordinate({ ...opts, singleDial: true }, slots => {
+      assert.ok(slots.length <= 2, "Leave room for the observer and operator");
+      // Wait for the previous group to disconnect and return its answers.
+      const previous = Promise.all(jobs);
       for (const slot of slots) {
-        const job = run({ ...opts, slot, round: parseInvite(invite(round, slot)) });
+        const job = previous.then(() => run({ ...opts, slot, round: parseInvite(invite(round, slot)) }));
         jobs.push(job);
         job.catch(() => {}); // Observed together below.
       }
@@ -141,10 +145,20 @@ test("observer-only relay, separate operator and five workers under the normal c
     const lines = (await Promise.all(jobs)).map(r => r.reply);
     assert.equal(peak, 4);
     assert.equal(relay.getChainInfo().tipHash, tip.tipHash);
-    assert.deepEqual([1, 2].map(i => relay.getBlockAtHeight(i).computeProofs.length), [3, 2]);
-    assert.deepEqual((await run({ ...opts, lines })).result.best, winners);
+    assert.equal(tip.tipHeight, sizes.length);
+    assert.deepEqual(sizes.map((_, i) => relay.getBlockAtHeight(i + 1).computeProofs.length), sizes);
+    const { result } = await run({ ...opts, lines });
+    assert.equal(result.verified, count);
+    assert.equal(result.scores, 174);
+    assert.deepEqual(result.best, winners);
+    assert.equal(observer.verifiedOutboundPeerCount(), 1);
+    assert.equal(observer.getChainInfo().tipHash, tip.tipHash);
   } finally { await server.close(); await Promise.allSettled(jobs); }
-});
+}
+
+for (const [count, sizes] of [[2, [2]], [3, [2, 1]], [4, [2, 2]], [5, [2, 2, 1]]]) {
+  test(`standing observer, separate operator and ${count} workers share a relay`, () => shareRelay(count, sizes));
+}
 
 test("the operator refuses missing, foreign and stale work, plus a lost relay", async () => {
   for (const mode of ["missing", "foreign", "stale", "lost"]) {

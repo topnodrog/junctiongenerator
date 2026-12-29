@@ -1,6 +1,6 @@
 import { command } from "./terminal.mjs";
 import { check, createRound, invite, parseInvite, parseRound } from "./batch.mjs";
-import { privateSeed, rehearse, run } from "./network.mjs";
+import { groups, privateSeed, rehearse, run } from "./network.mjs";
 
 function show(summary, say) {
   say(summary.verified + " distinct signatures verified. " + summary.scores + " scores across " + summary.guides + " guides.");
@@ -31,7 +31,7 @@ async function main({ ask, say, signal }) {
     say("Save this organizer code for review. Keep it private.");
     say(round.code);
     say("Give each worker one W1 line privately. Wait for the operator to call each group.");
-    if (count > 3) say("Use two groups. Start with assignments 1 through " + Math.ceil(count / 2) + ".");
+    if (count > 2) say("Call " + groups(count).map(g => g.join(" + ")).join(", then ") + ". Wait for replies between groups.");
     for (let slot = 1; slot <= count; slot++) say(invite(round, slot));
     return;
   }
