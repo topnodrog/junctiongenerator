@@ -5,7 +5,7 @@
  * and the post-reorg state matches having mined that branch from the start.
  */
 
-import { mkdtempSync, rmSync } from "node:fs";
+import { cpSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Block, MinerComputeContribution, Transaction } from "../types/index.js";
@@ -249,6 +249,12 @@ describe("fork choice + reorg", () => {
       expect(n.getUTXOSet().has(txid(settlementTx), 0)).toBe(false);
       expect(n.getMempool().map(txid)).toContain(txid(settlementTx));
 
+      const cold = new JGCNode(nodeCfg, genesis);
+      expect(cold.getMempool()).toHaveLength(0);
+      expect(ledger.reconcile(cold)).toEqual([expect.objectContaining({
+        status: "pending_reconfirm", reorgCount: 1, lastOrphanedBlockHash: hash(a1),
+      })]);
+
       // Branch B mines b3 including settlementTx -> re-confirmed exactly once, persists across restart.
       const b3 = pB.produceBlock(contribs(3), [settlementTx]); pB.confirmBlock(b3);
       await feed(n, b3);
@@ -335,6 +341,9 @@ describe("fork choice + reorg", () => {
         tx: settlementTx,
         node: n,
       });
+      // This backup has never seen a confirmation.
+      const backup = join(dir, "before-confirmation");
+      cpSync(join(dir, "settlement"), backup, { recursive: true });
 
       const a1 = pA.produceBlock(contribs(1), [settlementTx]); pA.confirmBlock(a1);
       await feed(n, a1);
@@ -365,6 +374,25 @@ describe("fork choice + reorg", () => {
       expect(n.getUTXOSet().has(txid(settlementTx), 0)).toBe(false);
       expect(n.getUTXOSet().get(txid(conflictingSpend), 0)?.value).toBe(J(10n));
       expect(n.getMempool()).toHaveLength(0);
+      const restored = new FundedSettlementLedger(backup, "reorg-invalid", work);
+      expect(restored.reconcile(n)[0]).toMatchObject({ status: "orphaned_invalid", reorgCount: 0 });
+
+      // The competing spend itself can be displaced. No payment is implied.
+      const pC = new BlockProducer(genesis, { timeOffsetSec: 15 });
+      for (let height = 1; height <= 3; height++) {
+        const next = pC.produceBlock(contribs(height));
+        pC.confirmBlock(next);
+        await feed(n, next);
+      }
+      expect(n.getUTXOSet().has(fundingTxid, 0)).toBe(true);
+      const recovered = ledger.reconcile(n);
+      expect(recovered).toEqual([expect.objectContaining({
+        status: "pending_reconfirm", reorgCount: 1, lastOrphanedBlockHash: hash(a1),
+      })]);
+      expect(ledger.reconcile(n)).toEqual(recovered);
+      expect(restored.reconcile(n)[0]).toMatchObject({ status: "submitted", reorgCount: 0 });
+      expect(new FundedSettlementLedger(backup, "reorg-invalid", work).list()).toEqual(restored.list());
+      expect(n.getUTXOSet().has(txid(settlementTx), 0)).toBe(false);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
