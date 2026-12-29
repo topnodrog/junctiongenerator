@@ -98,7 +98,8 @@ and an `ok: true` infra guard. Any failure is a deployment blocker.
   private. Older whole-volume archives may include participant keys.
 - **Restore drill** · In the new backup directory, run `sha256sum -c SHA256SUMS`.
   Extract `chain.tar.gz` into an empty private directory on an isolated machine.
-  Use the same genesis and reset settings. Check the chain ID, height and
+  Restore as the seed user with the same genesis and reset settings.
+  Keep the files owner-only. Check the chain ID, height and
   tip hash against a trusted checkpoint before reconnecting. The node rebuilds
   its snapshot. Keep identity recovery material separately.
 - **Upgrades:** pin the reviewed commit, deploy the back-checkers first, verify

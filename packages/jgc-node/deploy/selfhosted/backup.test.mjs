@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -24,6 +24,7 @@ test("resume after a missing reset marker, then restore the same tip without loc
   node:
     image: node:22.23.2-bookworm-slim
     network_mode: none
+    cap_drop: [ALL]
     command: ["sleep", "300"]
     volumes: ["chain:/data"]
     environment:
@@ -49,12 +50,20 @@ volumes:
     compose("up", "-d");
     const id = compose("ps", "-q", "node");
     const status = () => run("docker", "inspect", "--format", "{{.State.Status}}", id);
-    run("docker", "cp", "source/.", id + ":/data");
+    // The seed owns its files. Preserve that boundary even on hosts with different user IDs.
+    function writeAsSeed(dir) {
+      for (const name of readdirSync(dir)) {
+        execFileSync("docker", ["exec", "-i", id, "sh", "-ec",
+          'umask 077; cat > "$1"; test "$(stat -c %a "$1")" = 600', "sh", "/data/" + name],
+          { input: readFileSync(join(dir, name)), timeout: 10_000 });
+      }
+    }
+    writeAsSeed(source);
     assert.throws(() => run("bash", "backup.sh", "incomplete"));
     assert.equal(status(), "running");
     const failed = join(cwd, "incomplete", readdirSync(join(cwd, "incomplete"))[0]);
     assert.ok(!readdirSync(failed).some(f => f === "chain.tar.gz" || f === "SHA256SUMS"));
-    run("docker", "cp", "marker/.", id + ":/data");
+    writeAsSeed(join(cwd, "marker"));
     run("bash", "backup.sh", "complete");
     assert.equal(status(), "running");
     const dir = join(cwd, "complete", readdirSync(join(cwd, "complete"))[0]);
