@@ -65,6 +65,15 @@ function Test-ObserverStatus($Status, [int]$ExpectedPeers, [int]$Height, [string
     if (!$true.Equals($block.supplyConserved)) { throw 'Supply check failed' }
     return $true
 }
+function Test-ObserverSeed([string]$Reported, [string]$ExpectedSeed, [byte[]]$Key) {
+    if (!$ExpectedSeed) { return $Reported -ceq '(none; standalone node)' }
+    if ($Reported -ceq $ExpectedSeed) { return $true } # Earlier ZIPs printed the exact URL.
+    $mac = [Security.Cryptography.HMACSHA256]::new($Key)
+    try {
+        $digest = $mac.ComputeHash([Text.Encoding]::UTF8.GetBytes($ExpectedSeed))
+        return $Reported -ceq ('check ' + [Convert]::ToHexString($digest).ToLowerInvariant())
+    } finally { $mac.Dispose() }
+}
 function Test-Launch([string]$Phase, [bool]$Online, [int]$TimeoutSeconds) {
     # A busy observer can miss a local poll. Retry only the read, within the original phase deadline.
     function Read-ObserverSnapshot([string]$Path, [int]$Limit) {
@@ -91,10 +100,18 @@ function Test-Launch([string]$Phase, [bool]$Online, [int]$TimeoutSeconds) {
         WorkingDirectory = $app; PassThru = $true; WindowStyle = 'Hidden'
         RedirectStandardOutput = $outputFile; RedirectStandardError = Join-Path $testRoot 'observer-errors.log'
     }
+    $key = $null
     if ($Online) {
         $inputFile = Join-Path $testRoot 'input.txt'
         Set-Content -LiteralPath $inputFile -Value $seed -Encoding ascii
-        $process = Start-Process @launch -FilePath $env:ComSpec -ArgumentList '/d /s /c ""Check JGTC Connection.cmd""' -RedirectStandardInput $inputFile
+        $key = [byte[]]::new(32)
+        $random = [Security.Cryptography.RandomNumberGenerator]::Create()
+        try { $random.GetBytes($key) } finally { $random.Dispose() }
+        $previous = $env:JGTC_SEED_CHECK_KEY
+        try {
+            $env:JGTC_SEED_CHECK_KEY = [Convert]::ToBase64String($key)
+            $process = Start-Process @launch -FilePath $env:ComSpec -ArgumentList '/d /s /c ""Check JGTC Connection.cmd""' -RedirectStandardInput $inputFile
+        } finally { $env:JGTC_SEED_CHECK_KEY = $previous }
     } else {
         # The interactive launcher requires a URL. Reopen its data with the same packaged runtime and no seed.
         $arguments = @('runtime\dist\scripts\testnet-node.js', '--seed-only', '--datadir', ('"{0}"' -f $dataDir),
@@ -115,8 +132,8 @@ function Test-Launch([string]$Phase, [bool]$Online, [int]$TimeoutSeconds) {
                 if ($line) {
                     $configured = Select-String -LiteralPath $outputFile -Pattern '^\[testnet\] seeds:\s+(.+)$' | Select-Object -First 1
                     if (-not $configured) { Start-Sleep -Milliseconds 200; continue }
-                    $expected = if ($Online) { $seed } else { '(none; standalone node)' }
-                    if ($configured.Matches[0].Groups[1].Value -cne $expected) { throw 'Unexpected seed configuration' }
+                    $expected = if ($Online) { $seed } else { '' }
+                    if (!(Test-ObserverSeed $configured.Matches[0].Groups[1].Value $expected $key)) { throw 'Unexpected seed configuration' }
                     $statusUrl = $line.Matches[0].Groups[1].Value
                 }
             }

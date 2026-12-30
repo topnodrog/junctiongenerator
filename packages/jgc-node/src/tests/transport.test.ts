@@ -173,6 +173,7 @@ describe("WebSocket transport", () => {
     const clientNode = new JGCNode(config(), createNetworkGenesis(TESTNET_NETWORK));
     const server = await startP2PServer(serverNode, 0);
     const peer = await dialPeer(clientNode, `ws://127.0.0.1:${server.port}`);
+    expect(peer.info.peerId).not.toContain(peer.info.address);
     const message: PeerMessage = {
       type: MessageType.PING,
       payload: { nonce: 1 },

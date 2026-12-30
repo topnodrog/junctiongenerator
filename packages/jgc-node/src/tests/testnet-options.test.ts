@@ -1,8 +1,18 @@
 import { describe, expect, it } from "@jest/globals";
 import { resolve } from "path";
-import { isLocalPeerHost, parseTestnetOptions, validatePeerUrl } from "../config/testnet-options.js";
+import { isLocalPeerHost, parseTestnetOptions, seedSummary, validatePeerUrl } from "../config/testnet-options.js";
 
 describe("public testnet options", () => {
+  it("prints seed counts and checks exactly one seed only during a ZIP test", () => {
+    const seeds = ["wss://one.example.invalid/private"];
+    const key = Buffer.alloc(32, 1).toString("base64");
+    expect(seedSummary(seeds)).toBe("1 configured");
+    expect(seedSummary([], key)).toBe("(none; standalone node)");
+    expect(seedSummary([...seeds, "wss://two.example.invalid"], key)).toBe("2 configured");
+    expect(seedSummary(seeds, key)).toMatch(/^check [a-f0-9]{64}$/);
+    expect(seedSummary(seeds, key)).not.toBe(seedSummary(seeds, Buffer.alloc(32, 2).toString("base64")));
+  });
+
   it("keeps the safe local defaults", () => {
     expect(parseTestnetOptions([], {})).toEqual({
       host: "127.0.0.1",

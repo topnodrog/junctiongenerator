@@ -16,7 +16,7 @@ import {
 import { hashBlockHeader } from "../consensus/block.js";
 import { setQuantumVerifierMode } from "../crypto/pq.js";
 import { DesignatedBlockProducer } from "../network/designated-producer.js";
-import { parseTestnetOptions } from "../config/testnet-options.js";
+import { parseTestnetOptions, seedSummary } from "../config/testnet-options.js";
 import { join } from "path";
 import {
   addressBalance,
@@ -88,6 +88,7 @@ async function main(): Promise<void> {
     junctionGeneratorMode: false,
     dataDir: opts.dataDir,
     advertiseUrl: opts.advertiseUrl,
+    seedOnly: argv.includes("--seed-only"),
     chainId: TESTNET_NETWORK.chainId,
     consensusVersion: TESTNET_NETWORK.consensusVersion,
     proofMode: TESTNET_NETWORK.proofMode,
@@ -115,7 +116,7 @@ async function main(): Promise<void> {
 
   try {
     p2p = await startP2PServer(node, opts.port, opts.host);
-    links = argv.includes("--seed-only")
+    links = config.seedOnly
       ? connectToPeers(node, opts.seeds)
       : maintainPeers(node, opts.seeds, { maxOutbound: 8 });
     status = await startStatusServer((checkpointHeight): NodeStatus => {
@@ -178,16 +179,14 @@ async function main(): Promise<void> {
 
     console.log(`[testnet] network: ${TESTNET_NETWORK.chainId} (${TESTNET_NETWORK.proofMode})`);
     console.log(`[testnet] genesis: ${genesisHash}`);
-    console.log(`[testnet] data:    ${opts.dataDir}`);
-    console.log(`[testnet] p2p:     ws://${opts.host}:${p2p.port}`);
+    console.log(`[testnet] p2p port: ${p2p.port}`);
     console.log(`[testnet] status:  http://${status.host}:${status.port}/status`);
-    console.log(`[testnet] seeds:   ${opts.seeds.length ? opts.seeds.join(", ") : "(none; standalone node)"}`);
+    console.log(`[testnet] seeds:   ${seedSummary(opts.seeds, process.env.JGTC_SEED_CHECK_KEY)}`);
     console.log(`[testnet] explorer: http://${publicApi?.host ?? status.host}:${publicApi?.port ?? status.port}/explorer`);
     if (publicApi) {
       console.log(`[testnet] private status: http://${status.host}:${status.port}/status (not routed by the public listener)`);
     }
     console.log(`[testnet] role:    ${opts.produce ? `designated producer (${opts.blockIntervalSec}s interval)` : participant ? "participant" : "validator/back-checker"}`);
-    if (participant) console.log(`[testnet] participant: ${participant.address} (equal-weight pilot receipts)`);
     if (opts.produce) producer.start();
     participant?.start();
   } catch (error) {
