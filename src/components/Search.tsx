@@ -74,7 +74,7 @@ export default function Search() {
           }}>{local ? "Clear files" : "Try sample docs"} <span aria-hidden="true">↓</span></button>
         </div>
         <p className="hint" id="limits">Up to 20 .md or .txt files · 1 MiB total</p>
-        <p className="hint">Your files and searches stay in your browser. The site uses Cloudflare for security and page performance measurements.</p>
+        <p className="hint">Your files and searches stay in your browser. Cloudflare may set a security cookie.</p>
         <noscript><p>Interactive search needs JavaScript. <a href="#offline">Use the offline tool instead.</a></p></noscript>
         {error && <p className="error" role="alert">{error}</p>}
       </div>
