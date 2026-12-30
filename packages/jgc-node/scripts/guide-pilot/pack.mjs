@@ -52,7 +52,7 @@ if (archive) {
 execFileSync(runtime, ["scripts/guide-pilot/start.mjs", "local"], { cwd: kit, stdio: "inherit" });
 if (archive) {
   const zip = join(build, "Guide-Check-Windows-x64.zip");
-  execFileSync(tar, ["-acf", zip, "-C", build, "Guide Check"]);
+  execFileSync("python", ["-I", path("scripts/guide-pilot/archive.py"), kit, zip]);
   console.log("ZIP SHA-256", createHash("sha256").update(readFileSync(zip)).digest("hex"));
 }
 if (!process.env.CI) console.log("Private staging folder", build);
