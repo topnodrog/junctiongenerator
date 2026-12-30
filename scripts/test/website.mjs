@@ -52,7 +52,7 @@ try {
     assert.ok(home.includes(`<strong>${system}</strong>${count} guides`), system);
   }
   assert.ok(home.includes('href="/review#results"'));
-  assert.match(home, /Cloudflare for security/);
+  assert.match(home, /Your files and searches stay in your browser\. Cloudflare may set a security cookie\./);
   assert.match(home, /type="file"/);
   assert.match(home, /type="search"/);
   assert.match(home, /STORAGE-RECOVERY\.md#L33-L35/);
