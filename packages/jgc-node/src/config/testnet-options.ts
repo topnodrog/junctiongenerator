@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { resolve } from "path";
 import { TESTNET_NETWORK } from "./networks.js";
 
@@ -71,6 +72,16 @@ function environmentSeeds(raw: string | undefined): string[] {
     .split(",")
     .map((seed) => seed.trim())
     .filter(Boolean);
+}
+
+// Only the Windows acceptance test supplies a fresh key. It can check the exact
+// seed without leaving a reusable address or fingerprint in the log.
+export function seedSummary(seeds: string[], checkKey?: string): string {
+  if (!seeds.length) return "(none; standalone node)";
+  if (seeds.length === 1 && checkKey) {
+    return "check " + createHmac("sha256", Buffer.from(checkKey, "base64")).update(seeds[0]!).digest("hex");
+  }
+  return `${seeds.length} configured`;
 }
 
 /**

@@ -80,13 +80,18 @@ startup prints lines like these:
 
 ```text
 [testnet] network: jgtc-testnet-v2 (simnet-receipts-v1)
-[testnet] seeds:   wss://seed-a.example.net, wss://seed-b.example.org
+[testnet] seeds:   2 configured
 [testnet] role:    participant
 ```
 
-Node status is private: on the default loopback bind use
-`http://127.0.0.1:7777/status`; on a container or public bind use the narrow
-`http://127.0.0.1:7777/explorer` instead (see
+For a private invitation, use the observer launcher or set `JGC_SEEDS` privately
+and pass `--seed-only`. This disables discovery and overrides `--advertise`.
+Keep the default loopback bind. A seed can still see the connection and
+the local account can inspect its own process environment. Keep logs private.
+
+On the default loopback bind, check private node status at
+`http://127.0.0.1:7777/status`. On a container or public bind use the narrow
+`http://127.0.0.1:7777/explorer` endpoint (see
 [Network exposure](../README.md#network-exposure)).
 
 Leave that terminal open. Press `Ctrl+C` to stop the node cleanly. Its chain
