@@ -10,7 +10,7 @@
 
 The compiled baseline still has ten open gates. Deterministic consensus and peer authentication pass their engineering checks. All twelve gates need signed evidence for the same release commit. The checked-in ledger has zero records, the trust policy has zero keys and the compiled proof registry contains placeholders.
 
-The runner release workflow compares a ZIP and a CycloneDX inventory built on two clean Ubuntu machines. The inventory covers the Node and Rust packages in the staged lockfiles, including build and test dependencies. Both builds must match before a tag can publish. Closing the reproducible-artifacts gate still requires a mainnet candidate with the intended genesis, a verified signing authority and signed independent rebuild evidence.
+The runner release workflow compares the ZIP, CycloneDX inventory and checksums from clean Windows, Ubuntu 22.04 and Ubuntu 24.04 builds. Use a fresh checkout so the node package’s line-ending rules apply. All three builds must match before a tag can publish. The mainnet gate still requires the intended genesis, verified signing authority and signed rebuilds from independent organizations.
 
 From a source checkout, `npm run pq:evaluate` in `packages/jgc-node` runs the pinned Rust research harness and its saved-proof checks. Production proof selection, the shielded payment implementation and independent cryptographic review remain open. The payment-privacy and governance contracts name future test suites (`shielded-payments.test.ts` and `governance.test.ts`). Those suites require the underlying protocol implementations.
 

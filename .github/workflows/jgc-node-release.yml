@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, ubuntu-24.04]
+        os: [ubuntu-22.04, ubuntu-24.04, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     defaults:
@@ -46,13 +46,15 @@ jobs:
           JGC_RELEASE_COMMIT: ${{ github.sha }}
         run: npm run release:stage
       - name: Generate the ZIP and dependency inventory
+        shell: bash
         run: |
           bundle="jgc-node-v$(node -p "require('./package.json').version")"
           mkdir "$RUNNER_TEMP/release-files"
           output="$RUNNER_TEMP/release-files/$bundle"
           python scripts/archive-runner-release.py ".tmp/release/$bundle" "$output.zip"
           python scripts/release-sbom.py ".tmp/release/$bundle" "$output.cdx.json"
-          (cd "$RUNNER_TEMP/release-files" && sha256sum "$bundle.zip" "$bundle.cdx.json" > SHA256SUMS.txt)
+          # Hash raw bytes and use the same two-space separator as the published list.
+          (cd "$RUNNER_TEMP/release-files" && sha256sum --binary "$bundle.zip" "$bundle.cdx.json" | sed 's/ [*]/  /' > SHA256SUMS.txt)
           {
             echo "#### Release build environment"
             echo "- Commit: $GITHUB_SHA"
@@ -82,7 +84,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: runner-release-ubuntu-*
+          pattern: runner-release-*
           path: ${{ runner.temp }}/builds
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
@@ -94,15 +96,17 @@ jobs:
         run: |
           bundle="jgc-node-v$(node -p "require('./package.json').version")"
           first="$RUNNER_TEMP/builds/runner-release-ubuntu-22.04"
-          second="$RUNNER_TEMP/builds/runner-release-ubuntu-24.04"
-          cmp "$first/$bundle.zip" "$second/$bundle.zip"
-          cmp "$first/$bundle.cdx.json" "$second/$bundle.cdx.json"
-          cmp "$first/SHA256SUMS.txt" "$second/SHA256SUMS.txt"
+          for os in ubuntu-24.04 windows-latest; do
+            other="$RUNNER_TEMP/builds/runner-release-$os"
+            cmp "$first/$bundle.zip" "$other/$bundle.zip"
+            cmp "$first/$bundle.cdx.json" "$other/$bundle.cdx.json"
+            cmp "$first/SHA256SUMS.txt" "$other/SHA256SUMS.txt"
+          done
           (cd "$first" && sha256sum --check SHA256SUMS.txt)
           echo "zip-sha256=$(sha256sum "$first/$bundle.zip" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           echo "sbom-sha256=$(sha256sum "$first/$bundle.cdx.json" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           {
-            echo "Two clean builds of $GITHUB_SHA on Ubuntu 22.04 and 24.04 produced byte-identical files."
+            echo "Windows, Ubuntu 22.04 and Ubuntu 24.04 built identical files from $GITHUB_SHA."
             echo '~~~'
             cat "$first/SHA256SUMS.txt"
             echo '~~~'
