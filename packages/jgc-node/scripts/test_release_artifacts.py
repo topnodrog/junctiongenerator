@@ -61,6 +61,44 @@ def generate(script, bundle, output, check=True):
 
 
 class ReleaseArtifacts(unittest.TestCase):
+    def test_guide_kit_ignores_file_times_and_creation_order(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            files = {"Guide Check.cmd": b"test\r\n", "scripts/start.mjs": b"test\n"}
+            archives = []
+            for index, stamp in enumerate((1000000000, 1600000000)):
+                folder = Path(tmp) / str(index)
+                kit = folder / "Guide Check"
+                for name in sorted(files, reverse=bool(index)):
+                    path = kit / name
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_bytes(files[name])
+                    os.utime(path, (stamp, stamp))
+                output = folder / "guide.zip"
+                generate("guide-pilot/archive.py", kit, output)
+                with ZipFile(output) as archive:
+                    self.assertEqual(archive.namelist(), ["Guide Check/" + n for n in sorted(files)])
+                    for name, data in files.items():
+                        self.assertEqual(archive.read("Guide Check/" + name), data)
+                archives.append(output.read_bytes())
+            self.assertEqual(archives[0], archives[1])
+
+    def test_guide_kit_refuses_private_files_before_writing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            kit = Path(tmp) / "Guide Check"
+            kit.mkdir()
+            output = Path(tmp) / "guide.zip"
+            for name in (".env", "operator.mjs", "Wallet"):
+                (kit / name).write_bytes(b"fixture")
+                result = generate("guide-pilot/archive.py", kit, output, check=False)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse(output.exists())
+                (kit / name).unlink()
+            private = Path(tmp) / "private"
+            private.write_bytes(b"fixture")
+            os.link(private, kit / "module.js")
+            self.assertNotEqual(generate("guide-pilot/archive.py", kit, output, check=False).returncode, 0)
+            self.assertFalse(output.exists())
+
     def test_archive_ignores_order_and_mtime_and_rejects_changed_content(self):
         with tempfile.TemporaryDirectory() as tmp:
             directory = Path(tmp)
