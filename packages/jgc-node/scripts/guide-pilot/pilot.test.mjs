@@ -10,7 +10,7 @@ import { dialPeer, startP2PServer } from "../../dist/network/transport.js";
 import { DesignatedBlockProducer } from "../../dist/network/designated-producer.js";
 import { pqAddressFromPublicKey, pqGenerateKeyPair } from "../../dist/crypto/pq-signatures.js";
 import { generateContribution } from "../../dist/miner/miner.js";
-import { ComputeTaskType } from "../../dist/types/index.js";
+import { ComputeTaskType, MessageType as MT } from "../../dist/types/index.js";
 import { answer, checkAnchor, commitment, createRound, invite, parseInvite, parseAnswer, parseRound, review, work } from "./batch.mjs";
 import { coordinate } from "./operator.mjs";
 import { privateSeed, rehearse, run, testNode } from "./network.mjs";
@@ -124,6 +124,12 @@ test("one local admission without an actual block never produces an answer", asy
 
 async function shareRelay(count, sizes) {
   const relay = testNode(), observer = testNode();
+  const receive = relay.processMessage.bind(relay);
+  let discovery = 0;
+  relay.processMessage = (id, msg) => {
+    if (msg.type === MT.GETADDR || msg.type === MT.ADDR || (msg.type === MT.VERSION && msg.payload.listenUrl)) discovery++;
+    return receive(id, msg);
+  };
   let peak = 0;
   relay.on("peer:connect", () => { peak = Math.max(peak, relay.peerCount()); });
   const server = await startP2PServer(relay, 0);
@@ -153,6 +159,7 @@ async function shareRelay(count, sizes) {
     assert.deepEqual(result.best, winners);
     assert.equal(observer.verifiedOutboundPeerCount(), 1);
     assert.equal(observer.getChainInfo().tipHash, tip.tipHash);
+    assert.equal(discovery, 0);
   } finally { await server.close(); await Promise.allSettled(jobs); }
 }
 

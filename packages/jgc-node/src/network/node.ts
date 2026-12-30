@@ -467,7 +467,7 @@ export class JGCNode extends EventEmitter {
     }
     this.replaying = false;
     const from = applyFromHeight > 1 ? ` (from snapshot @${applyFromHeight - 1}, applied ${applied} tail block(s))` : "";
-    console.log(`[Node] Replayed ${blocks.length} block(s) from ${this.config.dataDir} — tip height ${this.chain.tipHeight}${from}`);
+    console.log(`[Node] Replayed ${blocks.length} block(s) — tip height ${this.chain.tipHeight}${from}`);
   }
 
   /** Replace active chain state (tip, scalars, epoch accumulator, UTXO set) with a
@@ -511,12 +511,12 @@ export class JGCNode extends EventEmitter {
   connectPeer(peer: PeerConnection): boolean {
     if (this.peers.has(peer.info.peerId)) { peer.disconnect(); return false; }
     if (this.peers.size >= this.config.maxPeers) {
-      console.warn(`[Node] Max peers (${this.config.maxPeers}) reached — rejecting ${peer.info.address}`);
+      console.warn(`[Node] Max peers (${this.config.maxPeers}) reached`);
       peer.disconnect();
       return false;
     }
     if (!this.peerGuard.admit(peer.info.address, peer.info.inbound)) {
-      console.warn(`[Node] Peer guard rejected ${peer.info.address}`);
+      console.warn("[Node] Peer guard rejected connection");
       peer.disconnect();
       return false;
     }
@@ -677,11 +677,11 @@ export class JGCNode extends EventEmitter {
         break;
 
       case MT.GETADDR:
-        await this.handleGetAddr(peer);
+        if (!this.config.seedOnly) await this.handleGetAddr(peer);
         break;
 
       case MT.ADDR:
-        await this.handleAddr(peer, msg.payload as { addrs: string[] });
+        if (!this.config.seedOnly) await this.handleAddr(peer, msg.payload as { addrs: string[] });
         break;
 
       case MT.VERACK:
@@ -696,7 +696,7 @@ export class JGCNode extends EventEmitter {
         break;
 
       default:
-        console.debug(`[Node] Unknown message type ${msg.type} from peer ${peerId}`);
+        console.debug("[Node] Unknown peer message type");
     }
   }
 
@@ -736,9 +736,7 @@ export class JGCNode extends EventEmitter {
     peer.info.userAgent   = payload.userAgent   ?? "unknown";
     peer.info.networkIdentityVerified = true;
 
-    // Discovery: record the peer's self-advertised dialable URL and ask it for the
-    // addresses it knows, so the network can form without a central seed.
-    if (payload.listenUrl) {
+    if (!this.config.seedOnly && payload.listenUrl) {
       peer.info.advertisedUrl = payload.listenUrl;
     }
 
@@ -747,8 +745,10 @@ export class JGCNode extends EventEmitter {
   }
 
   private async beginPeerSync(peer: PeerConnection): Promise<void> {
-    if (peer.info.advertisedUrl) this.addAddr(peer.info.advertisedUrl);
-    await peer.send(this.buildMessage(MT.GETADDR, {}));
+    if (!this.config.seedOnly) {
+      if (peer.info.advertisedUrl) this.addAddr(peer.info.advertisedUrl);
+      await peer.send(this.buildMessage(MT.GETADDR, {}));
+    }
 
     // A different tip at the same height can become the heavier branch on the next block.
     const split = peer.info.startHeight === this.chain.tipHeight && this.chain.tipHeight > 0
@@ -999,10 +999,7 @@ export class JGCNode extends EventEmitter {
     this.pendingProofs.push(contrib);
     this.emit("proof", contrib);
 
-    console.log(
-      `[Node] Compute proof from ${contrib.minerAddress.slice(0, 16)}…: ` +
-      `${contrib.proof.tflopsWeight} TFLOPS (${contrib.proof.circuitId})`
-    );
+    console.log(`[Node] Pending compute contributions: ${this.pendingProofs.length}`);
 
     // Relay proof to other peers so all nodes can include it in their block candidates.
     for (const [pid, p] of this.peers) {
@@ -1609,7 +1606,7 @@ export class JGCNode extends EventEmitter {
       userAgent:   "/JGCNode:0.1.0/",
       startHeight: this.chain.tipHeight,
       bestBlock:   this.chain.tipHash,
-      listenUrl:   this.config.advertiseUrl,  // self-advertise for peer discovery
+      listenUrl:   this.config.seedOnly ? undefined : this.config.advertiseUrl,
       chainId:     this.config.chainId ?? "jgc-development",
       genesisHash: hashBlockHeader(this.genesis.header),
       consensusVersion: this.config.consensusVersion ?? this.genesis.header.version,

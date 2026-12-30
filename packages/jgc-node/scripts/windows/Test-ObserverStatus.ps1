@@ -4,11 +4,28 @@ $source = Join-Path $PSScriptRoot 'Test-JgtcObserverCandidate.ps1'
 $tokens = $errors = $null
 $ast = [Management.Automation.Language.Parser]::ParseFile($source, [ref]$tokens, [ref]$errors)
 if ($errors.Count) { throw 'Invalid observer script' }
-$check = $ast.Find({ param($n)
-    $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Test-ObserverStatus'
-}, $true)
-if (!$check) { throw 'Missing observer check' }
-. ([scriptblock]::Create($check.Extent.Text))
+foreach ($name in 'Test-ObserverStatus', 'Test-ObserverSeed') {
+    $check = $ast.Find({ param($n)
+        $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name
+    }, $true)
+    if (!$check) { throw 'Missing observer check' }
+    . ([scriptblock]::Create($check.Extent.Text))
+}
+$seed = 'wss://example.invalid/one'
+$key = [byte[]](0..31)
+Push-Location (Join-Path $PSScriptRoot '../..')
+try {
+    $reported = node --input-type=module -e "import {seedSummary} from './dist/config/testnet-options.js'; console.log(seedSummary([process.argv[1]], process.argv[2]))" $seed ([Convert]::ToBase64String($key))
+    if ($LASTEXITCODE -or $reported -cnotmatch '^check [a-f0-9]{64}$' -or !(Test-ObserverSeed $reported $seed $key)) {
+        throw 'Seed check did not match the built node'
+    }
+} finally { Pop-Location }
+if (!(Test-ObserverSeed $seed $seed $key) -or !(Test-ObserverSeed '(none; standalone node)' '' $null)) {
+    throw 'Legacy or offline seed check failed'
+}
+if ((Test-ObserverSeed $reported "$seed/other" $key) -or (Test-ObserverSeed $reported $seed ([byte[]](1..32))) -or
+    (Test-ObserverSeed $reported '' $key) -or (Test-ObserverSeed '1 configured' $seed $key) -or
+    (Test-ObserverSeed '(none; standalone node)' $seed $key)) { throw 'Unexpected seed passed' }
 $height = 4368
 $hash = 'a' * 64
 $state = [pscustomobject]@{

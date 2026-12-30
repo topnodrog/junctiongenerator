@@ -26,6 +26,24 @@ function nodeWithPeer(over: Partial<NodeConfig> = {}): { node: JGCNode; sent: Pe
 const types = (sent: PeerMessage[]): MT[] => sent.map(m => m.type as MT);
 
 describe("peer discovery", () => {
+  test("seed-only peers sync without learning, requesting or relaying addresses", async () => {
+    const node = new JGCNode(cfg({ seedOnly: true, advertiseUrl: SELF }), makeGenesisBlock());
+    const a = makePeer("A", "ws://127.0.0.1:6001");
+    const b = makePeer("B", "ws://127.0.0.1:6002");
+    node.connectPeer(a.conn);
+    node.connectPeer(b.conn);
+    await node.processMessage("A", makeMessage(MT.VERSION, { startHeight: 1, listenUrl: a.conn.info.address }));
+    await node.processMessage("A", makeMessage(MT.ADDR, { addrs: ["ws://127.0.0.1:7777"] }));
+    await node.processMessage("B", makeMessage(MT.GETADDR, {}));
+    expect((a.sent[0]!.payload as { listenUrl?: string }).listenUrl).toBeUndefined();
+    expect(a.conn.info.advertisedUrl).toBeUndefined();
+    expect(types(a.sent)).toEqual([MT.VERSION, MT.VERACK, MT.GETHEADERS]);
+    expect(types(b.sent)).toEqual([MT.VERSION]);
+    expect(node.getKnownAddresses()).toEqual([]);
+    node.disconnectPeer("A");
+    node.disconnectPeer("B");
+  });
+
   test("VERSION advertises listenUrl and triggers a GETADDR", async () => {
     const { node, sent, peerId } = nodeWithPeer({ advertiseUrl: SELF });
     expect((sent[0]!.payload as { listenUrl?: string }).listenUrl).toBe(SELF); // our VERSION self-advertises

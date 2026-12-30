@@ -31,7 +31,7 @@ export function testNode(dataDir, Node = JGCNode) {
   setQuantumVerifierMode("simnet");
   return new Node({
     ...network, dataDir, listenPort: 0, rpcPort: 0, maxPeers: 1, requireNetworkIdentity: true,
-    enableBroker: false, junctionGeneratorMode: false,
+    enableBroker: false, junctionGeneratorMode: false, seedOnly: true,
   }, createNetworkGenesis(network));
 }
 
