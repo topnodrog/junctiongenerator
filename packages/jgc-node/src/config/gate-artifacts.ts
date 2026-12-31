@@ -26,7 +26,8 @@ function verifyFile(root: string, artifact: GateArtifact): unknown {
     if (lstatSync(path).isSymbolicLink()) throw Error();
   }
   const before = lstatSync(path, { bigint: true });
-  const json = ["proof-registry", "soak-evidence", "soak-log", "inventory", "release-manifest", "sbom", "independent-rebuild-attestation"].includes(artifact.kind);
+  const json = ["proof-registry", "soak-evidence", "soak-log", "inventory", "restore-drill-evidence",
+    "release-manifest", "sbom", "independent-rebuild-attestation"].includes(artifact.kind);
   if (!before.isFile() || before.nlink !== 1n || before.size === 0n || (json && before.size > 2_097_152n)) throw Error();
   const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
@@ -122,7 +123,7 @@ export function verifyGateFiles(payload: GateEvidencePayload, context: GateEvide
   }
   if (new Set(digests.values()).size !== digests.size) return ["distinct artifact kinds reuse the same bytes"];
   if (payload.gate === "soloSoak" && !validSoak(payload.releaseCommit, files, digests, policy)) {
-    return ["release soak needs matching signed host logs for acceleration and 72 measured hours spanning three settlement cycles"];
+    return ["release soak needs recovery drills and matching signed host logs for acceleration and 72 measured hours spanning three settlement cycles"];
   }
   const review = payload.externalReview;
   if (review && review.reportSha256 !== (digests.get("external-crypto-review")
