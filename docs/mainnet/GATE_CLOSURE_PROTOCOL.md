@@ -141,7 +141,19 @@ Keep the operator contact list, endpoints and full logs offline. The signed gate
 
 1. Save the existing `soak-evidence` summary above. At each settlement use the latest observation time among the reporting hosts. Set `elapsedMs` to the shortest measured interval across those hosts. The same group of at least two hosts must share 72 hours from the last host to start through the first host to finish. All hosts must observe each settlement before any observes the next one.
 2. Give each host a fresh offline Ed25519 key for this exercise only. Save `inventory` as a JSON array of its public SPKI PEM strings, one per host. Use independent random keys without machine names, wallet addresses or identifying labels. Reviewers privately check that each corresponds to a different machine.
-3. Save redacted restart, seed-loss, restore and reorganization evidence as `restore-drill-evidence`. Reviewers inspect the actual drills and logs. A digest only binds the reviewed file.
+3. Save `restore-drill-evidence` as a JSON object with the six fields below. Each tip contains exactly `height`, `hash` and `peers`. Match the height and hash to a settlement in the signed summary. Record the actual peer count, with zero for offline readings. Keep names, addresses and logs out of this file.
+
+   | Field | What to record |
+   | --- | --- |
+   | `kind` | `jgc-soak-drills/v1` |
+   | `summarySha256` | SHA-256 of the exact `soak-evidence` file |
+   | `restart` | Offline tip after reopening the original store |
+   | `restore` | Offline tip after restoring a backup into a clean directory |
+   | `seedLoss` | An object with the offline `isolated` tip and a later `reconnected` tip with at least one peer |
+   | `reorg` | An object with the conflicting block's `height`, the `displaced` hash, the different `winner` hash, the `replayed` hash at that same height after restart and the offline `tip` at or above it |
+
+   The replayed block must match the winner. If the conflict is at a settlement, the winner must match the agreed hash there. Reviewers inspect the original logs privately to confirm the events, including the branch history between settlements. A successful restart never supplies missing observation time.
+
 4. Each host signs its own payload below with `npm run sign:envelope` as in §4.3. Use the public key fingerprint from §3 as `--key-id`. Save the envelopes in inventory order in the JSON array `soak-log`. Each envelope contains one signature. Host keys have no launch authority.
 
 | Host payload field | Required value |

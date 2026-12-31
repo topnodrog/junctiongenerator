@@ -146,11 +146,25 @@ function soakFixture() {
 const hostA = key("host-a", "release-signer");
 const hostB = key("host-b", "release-signer");
 
-function soakArtifacts() {
+function drillFixture() {
+  const s = soakFixture();
+  const tip = (index: number, peers = 0) => {
+    const { height, hash } = s.checkpoints[index];
+    return { height, hash, peers };
+  };
+  const winner = hash("test-only winning block");
+  return {
+    kind: "jgc-soak-drills/v1", summarySha256: hash(JSON.stringify(s)),
+    restart: tip(0), restore: tip(0),
+    seedLoss: { isolated: tip(0), reconnected: tip(1, 1) },
+    reorg: { height: 144, displaced: hash("test-only displaced block"), winner, replayed: winner, tip: tip(1) },
+  };
+}
+
+function soakArtifacts(drills = JSON.stringify(drillFixture())) {
   const s = soakFixture();
   const summary = JSON.stringify(s);
   const inventory = JSON.stringify([hostA.publicKeyPem, hostB.publicKeyPem]);
-  const drills = "test-only restore and failure drills";
   const payload = {
     kind: "jgc-soak-host/v1", summarySha256: hash(summary), inventorySha256: hash(inventory),
     drillsSha256: hash(drills), accelerated: { height: s.acceleratedBlocks, hash: hash("accelerated") },
@@ -572,22 +586,49 @@ describe("gate closure and signed launch control", () => {
     }
   });
 
+  async function acceptsSoak(payload: GateEvidencePayload, data: Record<string, string>) {
+    const artifacts = payload.artifacts.map(a => {
+      if (!data[a.kind]) return a;
+      writeFileSync(join(evidenceRoot, a.path), data[a.kind]);
+      return { ...a, sha256: hash(data[a.kind]) };
+    });
+    const record = signedRecord({ ...payload, artifacts });
+    return (await evaluateGateLedger(ledger([record]), evaluateLaunchPolicy(policy), COMMIT, context))
+      .gates.soloSoak.evidenceSatisfied;
+  }
+
+  it("checks the recovery observations even when both hosts sign the changed drill file", async () => {
+    const { payload } = evidenceRecord("soloSoak");
+    const accepts = (text: string) => acceptsSoak(payload, soakArtifacts(text));
+    const d = drillFixture();
+    const { restart, restore, seedLoss, reorg } = d;
+    expect(await accepts("test-only restore and failure drills")).toBe(false);
+    for (const change of [
+      { kind: "other" }, { summarySha256: SHA }, { hostname: "private" }, { restart: null },
+      { restart: { ...restart, peers: 1 } }, { restore: { ...restore, hash: SHA } },
+      { restore: { ...restore, address: "private" } },
+      { seedLoss: { ...seedLoss, isolated: { ...seedLoss.isolated, peers: 1 } } },
+      { seedLoss: { ...seedLoss, reconnected: { ...restart, peers: 1 } } },
+      { seedLoss: { ...seedLoss, reconnected: reorg.tip } },
+      { reorg: { ...reorg, displaced: reorg.winner } }, { reorg: { ...reorg, replayed: SHA } },
+      { reorg: { ...reorg, displaced: restart.hash } },
+      { reorg: { ...reorg, winner: restart.hash, replayed: restart.hash } },
+      { reorg: { ...reorg, height: reorg.tip.height + 1 } }, { reorg: { ...reorg, height: reorg.tip.height } },
+      { reorg: { ...reorg, tip: { ...reorg.tip, hash: restart.hash } } },
+    ]) expect(await accepts(JSON.stringify({ ...d, ...change }))).toBe(false);
+    expect(fetchRun).not.toHaveBeenCalled();
+    expect(await accepts(JSON.stringify(d))).toBe(true);
+    const { height, hash: winner } = reorg.tip;
+    expect(await accepts(JSON.stringify({ ...d, reorg: { ...reorg, height, winner, replayed: winner } }))).toBe(true);
+  });
+
   it("requires matching, private observations signed by distinct run keys and bound to the actual files", async () => {
     const { payload } = evidenceRecord("soloSoak");
     const files = soakArtifacts();
     const [first, second] = JSON.parse(files["soak-log"]);
     const original = second.payload;
-    const check = async (logs: unknown[], changes = {}) => {
-      const data: Record<string, string> = { ...files, "soak-log": JSON.stringify(logs), ...changes };
-      const artifacts = payload.artifacts.map(a => {
-        if (!data[a.kind]) return a;
-        writeFileSync(join(evidenceRoot, a.path), data[a.kind]);
-        return { ...a, sha256: hash(data[a.kind]) };
-      });
-      const record = signedRecord({ ...payload, artifacts });
-      return (await evaluateGateLedger(ledger([record]), evaluateLaunchPolicy(policy), COMMIT, context))
-        .gates.soloSoak.evidenceSatisfied;
-    };
+    const check = (logs: unknown[], changes = {}) =>
+      acceptsSoak(payload, { ...files, "soak-log": JSON.stringify(logs), ...changes });
     const signed = (changes: object) => signedRecord({ ...original, ...changes }, [{ ...hostB, keyId: hostB.fingerprint }]);
     expect(await check([first, second])).toBe(true);
     const reservedKey = { keyId: "reserved", role: hostA.role, organization: "test-project",
@@ -600,7 +641,8 @@ describe("gate closure and signed launch control", () => {
     expect(await check([first, first])).toBe(false);
     expect(await check([first, { ...second, signatures: [{ ...first.signatures[0], keyId: hostB.fingerprint }] }])).toBe(false);
     expect(await check([first, second], { inventory: JSON.stringify([hostA.publicKeyPem, hostA.publicKeyPem]) })).toBe(false);
-    expect(await check([first, second], { "restore-drill-evidence": "unrelated" })).toBe(false);
+    // Same valid observations in different bytes still require fresh host signatures.
+    expect(await check([first, second], { "restore-drill-evidence": JSON.stringify(drillFixture(), null, 2) })).toBe(false);
     // Individually valid 72-hour logs from different weeks cannot establish a joint run.
     const earlier = original.checkpoints.map((row: { at: string }) => ({
       ...row, at: new Date(Date.parse(row.at) - 7 * 86400000).toISOString(),

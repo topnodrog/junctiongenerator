@@ -21,6 +21,34 @@ function utc(value: unknown): number {
   return Number.isFinite(at) && at <= Date.now() && new Date(at).toISOString() === value ? at : NaN;
 }
 
+// Host signatures bind this redacted file to the summary. Reviewers still
+// inspect the original logs to establish that the drills took place.
+function validDrills(file: unknown, summary: string | undefined, points: { height: number; hash: string }[]): boolean {
+  const d = file as Record<string, unknown>;
+  if (!fields(d, "kind summarySha256 restart restore seedLoss reorg") || d.kind !== "jgc-soak-drills/v1"
+      || !hash(summary) || d.summarySha256 !== summary) return false;
+
+  function observed(value: unknown, connected = false): value is { height: number } {
+    const tip = value as Record<string, unknown>;
+    return fields(tip, "height hash peers") && (connected ? atLeast(tip.peers, 1) : tip.peers === 0)
+      && points.some(p => p.height === tip.height && p.hash === tip.hash);
+  }
+
+  const loss = d.seedLoss as Record<string, unknown>;
+  if (!observed(d.restart) || !observed(d.restore) || !fields(loss, "isolated reconnected")
+      || !observed(loss.isolated) || !observed(loss.reconnected, true)
+      || loss.reconnected.height <= loss.isolated.height) return false;
+
+  const fork = d.reorg as Record<string, unknown>;
+  if (!fields(fork, "height displaced winner replayed tip") || !observed(fork.tip)
+      || !atLeast(fork.height, 1) || fork.height > fork.tip.height || !hash(fork.displaced)
+      || !hash(fork.winner) || fork.displaced === fork.winner || fork.replayed !== fork.winner) return false;
+  // A fork can start between settlements. At a recorded height only the
+  // agreed block can win, and neither branch can borrow another height's hash.
+  return points.every(p => p.hash !== fork.displaced &&
+    (p.height === fork.height ? p.hash === fork.winner : p.hash !== fork.winner));
+}
+
 // Per-run keys authenticate the observations. The independent reviewer still
 // verifies the host assignments and original drill logs privately.
 export function validSoak(
@@ -44,6 +72,8 @@ export function validSoak(
         || !hash(p.hash) || tips.has(p.hash) || p.supplyConserved !== true) return false;
     tips.add(p.hash);
   }
+
+  if (!validDrills(files.get("restore-drill-evidence"), digests.get("soak-evidence"), points)) return false;
 
   const seen = new Set([...policy.keyById.values()].map(key => key.fingerprint));
   const latest = points.map(() => 0);
