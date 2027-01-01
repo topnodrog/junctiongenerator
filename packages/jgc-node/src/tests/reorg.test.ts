@@ -268,6 +268,12 @@ describe("fork choice + reorg", () => {
       expect(n.getUTXOSet().get(txid(settlementTx), 0)?.value).toBe(J(6n));
 
       const restartedNode = new JGCNode(nodeCfg, genesis);
+      const saved = restartedNode.getBlockAtHeight(3)!.transactions.find(tx => txid(tx) === txid(settlementTx));
+      expect(saved?.inputs[0].scriptSig === settlementTx.inputs[0].scriptSig).toBe(true);
+      const fresh = node(genesis);
+      await feed(fresh, b1);
+      await feed(fresh, b2);
+      expect(fresh.submitTransaction(saved!).ok).toBe(true);
       const restartedWork = new AssignedWorkJournal(workDir, "reorg-settle", () => 500);
       const restartedLedger = new FundedSettlementLedger(settlementDir, "reorg-settle", restartedWork);
       restartedLedger.reconcile(restartedNode);
