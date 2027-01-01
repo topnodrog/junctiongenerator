@@ -20,6 +20,18 @@ does not match its current configuration.
 
 Temporary `.tmp` files are never authoritative.
 
+For signed spends, the transaction ID alone cannot verify that a backup
+contains the complete input. The transaction encoding used for IDs reads
+hex and stops at the separator between the signature and public key.
+New block records keep any missing input text in a checksummed `JGS1`
+extension after the epoch state. Ordinary lowercase hex inputs need no
+extension. The node checks the restored text against the original bytes.
+
+Older readers can discard this text when rewriting a chain. Keep backups
+with their matching software. An old record that already lost a public key
+cannot recover it from the transaction ID. Verify the complete signed spend
+against its prior state before relying on a restored copy.
+
 ## Crash behavior
 
 An accepted block append is flushed before the storage call returns. If a crash

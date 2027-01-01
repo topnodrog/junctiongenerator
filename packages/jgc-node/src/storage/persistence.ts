@@ -178,6 +178,11 @@ function decodeEpochState(r: Reader): EpochState {
   return { epochStartHeight, epochBlockIndex, totalEpochTFLOPS, minerContributions, pendingRewardPool, epochStartTime };
 }
 
+// The consensus codec reads scriptSig as hex. A signed spend also has a
+// separator and a public key. Keep the missing text in the checksummed disk
+// record, without changing the bytes used to compute transaction IDs.
+const INPUT_SCRIPTS = Buffer.from("JGS1", "ascii");
+
 /** Encode a full Block to its compact binary representation. */
 export function encodeBlock(block: Block): Buffer {
   const w = new Writer();
@@ -189,6 +194,15 @@ export function encodeBlock(block: Block): Buffer {
   w.varint(block.auditVerdicts.length);
   for (const verdict of block.auditVerdicts) w.str(JSON.stringify(verdict));
   encodeEpochState(w, block.epochState);
+  const inputs = block.transactions.flatMap(tx => tx.inputs);
+  if (inputs.some(({ scriptSig }) => scriptSig.length % 2 || /[^0-9a-f]/.test(scriptSig))) {
+    w.raw(INPUT_SCRIPTS);
+    for (const { scriptSig } of inputs) {
+      const prefix = Buffer.from(scriptSig, "hex").toString("hex");
+      const keep = scriptSig.startsWith(prefix) ? prefix.length : 0;
+      w.varint(keep).str(scriptSig.slice(keep));
+    }
+  }
   return w.build();
 }
 
@@ -208,6 +222,23 @@ export function decodeBlock(buf: Buffer): Block {
     auditVerdicts.push(JSON.parse(r.str()) as AuditVerdictRecord);
   }
   const epochState = decodeEpochState(r);
+  if (!r.done) {
+    if (!r.raw(INPUT_SCRIPTS.length).equals(INPUT_SCRIPTS)) throw new RangeError("Unknown block extension");
+    let changed = false;
+    for (const tx of transactions) {
+      for (const input of tx.inputs) {
+        const keep = r.varint();
+        const script = input.scriptSig.slice(0, keep) + r.str();
+        if (keep !== (script.startsWith(input.scriptSig) ? input.scriptSig.length : 0)
+            || Buffer.from(script, "hex").toString("hex") !== input.scriptSig) {
+          throw new RangeError("Stored input script disagrees with transaction");
+        }
+        changed ||= script !== input.scriptSig;
+        input.scriptSig = script;
+      }
+    }
+    if (!changed || !r.done) throw new RangeError("Invalid block extension");
+  }
   return { header, transactions, computeProofs, auditVerdicts, epochState };
 }
 
