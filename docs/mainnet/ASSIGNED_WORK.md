@@ -116,6 +116,27 @@ payout verification) and reconciles across:
 - chain reorganizations where the settlement tx returns to the mempool and re-confirms once on the winning branch (`pending_reconfirm` -> `confirmed`), and
 - chain reorganizations where the winning branch double-spends the buyer's funding UTXO (`orphaned_invalid`).
 
+### Recover an interrupted test settlement
+
+Keep the original signed transaction and cancellation request private.
+Before handing a new payment to the node, the ledger checks admission
+without changing the pending pool. It then flushes a `prepared` entry
+with the transaction ID, digest of the signed inputs, result and payout
+terms. A prepared entry alone proves no payment.
+
+After a restart, call `reconcile(node)`. It sends nothing. A matching
+pending transaction can establish `submitted`. Only an active block
+can establish `confirmed`. If the transaction is absent, an operator
+can explicitly retry `submitSettlement` with the original signed payment
+and terms. Keep the complete input text, including the public key.
+Older entries without an input digest allow observation only.
+
+If a refund reached the work journal first, repeat `cancelAuthorizedJob`
+with the original signed request. The ledger checks that refund before
+recording cancellation. It credits the buyer once. A damaged journal or
+missing original needs operator review. These checks cover local rehearsal
+state and cannot protect against rollback of both journals.
+
 ## One worker over HTTPS
 
 [`work-dispatch.ts`](../../packages/jgc-node/src/broker/work-dispatch.ts)

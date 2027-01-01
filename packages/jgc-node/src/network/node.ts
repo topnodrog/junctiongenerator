@@ -872,6 +872,11 @@ export class JGCNode extends EventEmitter {
     return false;
   }
 
+  /** Run the same admission checks without reserving inputs, evicting or relaying. */
+  checkTransaction(tx: Transaction): { ok: boolean; error?: string } {
+    return this.admitTransaction(tx, false);
+  }
+
   /**
    * Validate a transaction against the UTXO set AND the current mempool, and add
    * it to the mempool if valid. Returns whether it was newly accepted.
@@ -882,6 +887,10 @@ export class JGCNode extends EventEmitter {
    * full). BITCOIN ANALOG: AcceptToMemoryPool.
    */
   submitTransaction(tx: Transaction): { ok: boolean; error?: string } {
+    return this.admitTransaction(tx, true);
+  }
+
+  private admitTransaction(tx: Transaction, commit: boolean): { ok: boolean; error?: string } {
     if (tx.inputs.length === 0) return { ok: false, error: "transaction has no inputs" };
     const id = txid(tx);
     if (this.mempool.has(id)) return { ok: false, error: "already in mempool" };
@@ -914,9 +923,10 @@ export class JGCNode extends EventEmitter {
       if (!worst || !this.feeRateGreater(entry, worst.entry)) {
         return { ok: false, error: "mempool full; fee rate not above the cheapest tx" };
       }
-      this.removeFromMempool(worst.id);
+      if (commit) this.removeFromMempool(worst.id);
     }
 
+    if (!commit) return { ok: true };
     this.mempool.set(id, entry);
     for (const input of tx.inputs) this.mempoolSpends.add(`${input.prevOut.txid}:${input.prevOut.vout}`);
     this.emit("tx", tx);

@@ -8,6 +8,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { closeSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pqIsValidPublicKey, pqVerifyHashSignature, PQ_SIZES } from "../crypto/pq-signatures.js";
+import { syncDirectory } from "../storage/durable-file.js";
 
 const hash = (value: unknown): string => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 export const VECTOR_PROGRAM = hash("jgc/vector-dot/v1: signed int32 vectors; exact bigint sum; decimal output");
@@ -34,6 +35,13 @@ type Event =
   | { kind: "refund"; jobId: string; buyer: string; now: number; buyerPublicKey?: string; buyerSignature?: string; reason?: string }
   | { kind: "lease"; jobId: string; leaseId: string; miner: string; deadline: number; now: number }
   | { kind: "complete"; jobId: string; leaseId: string; miner: string; output: string; commitment: string; now: number; publicKey?: string; signature?: string };
+
+export interface BuyerCancellation {
+  jobId: string;
+  buyerPublicKey: string;
+  buyerSignature: string;
+  reason?: string;
+}
 
 export interface AuthorizedFundedJobParams {
   network: string;
@@ -275,7 +283,8 @@ export class AssignedWorkJournal {
     this.read();
   }
 
-  private read(): { jobs: Map<string, WorkJob>; balances: Map<string, bigint>; credits: Set<string>; count: number; previous: string } {
+  private read(refundFor?: string) {
+    let refund: Extract<Event, { kind: "refund" }> | undefined;
     const files = readdirSync(this.directory).sort();
     if (files.length > MAX_EVENTS) throw new Error("Journal capacity exceeded");
     const jobs = new Map<string, WorkJob>();
@@ -290,9 +299,10 @@ export class AssignedWorkJournal {
       const record = JSON.parse(text) as { previous: string; event: Event; checksum: string };
       if (record.previous !== previous || record.checksum !== hash([previous, record.event])) throw new Error("Corrupt journal");
       transition(jobs, balances, credits, record.event, this.network);
+      if (record.event.kind === "refund" && record.event.jobId === refundFor) refund = record.event;
       previous = record.checksum;
     }
-    return { jobs, balances, credits, count: files.length, previous };
+    return { jobs, balances, credits, count: files.length, previous, refund };
   }
 
   private append(event: Extract<Event, { kind: "credit" }>): void;
@@ -307,6 +317,7 @@ export class AssignedWorkJournal {
       writeFileSync(fd, JSON.stringify(record));
       fsyncSync(fd);
     } finally { closeSync(fd); }
+    syncDirectory(this.directory);
     if (event.kind !== "credit") return structuredClone(state.jobs.get(event.jobId)!);
   }
 
@@ -357,13 +368,21 @@ export class AssignedWorkJournal {
     return this.append({ kind: "refund", jobId, buyer, now: this.clock() });
   }
 
+  /** Check an interrupted cancellation against the original, reverified refund. */
+  hasAuthorizedCancellation(network: string, params: BuyerCancellation): boolean {
+    if (network !== this.network) throw new Error("Wrong cancellation network");
+    const { refund } = this.read(params.jobId);
+    if (!refund) return false;
+    if (!refund.buyerSignature || refund.buyerPublicKey !== params.buyerPublicKey
+        || refund.buyerSignature !== params.buyerSignature
+        || (refund.reason ?? "buyer-cancel") !== (params.reason ?? "buyer-cancel")) {
+      throw new Error("Different or unsigned cancellation already recorded");
+    }
+    return true;
+  }
+
   /** Buyer-signed cancellation/refund before dispatch or after lease expiry. */
-  cancelAuthorized(params: {
-    jobId: string;
-    buyerPublicKey: string;
-    buyerSignature: string;
-    reason?: string;
-  }): WorkJob {
+  cancelAuthorized(params: BuyerCancellation): WorkJob {
     const buyer = workBuyerIdentity(params.buyerPublicKey);
     return this.append({
       kind: "refund",

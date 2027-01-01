@@ -11,13 +11,18 @@ import { closeSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, s
 import { join } from "node:path";
 import { hashBlockHeader } from "../consensus/block.js";
 import { txid } from "../consensus/utxo.js";
+import { syncDirectory } from "../storage/durable-file.js";
 import type { Block, Hash256, Transaction } from "../types/index.js";
-import { AssignedWorkJournal, type WorkJob } from "./assigned-work.js";
+import { AssignedWorkJournal, type BuyerCancellation, type WorkJob } from "./assigned-work.js";
 
 const MAX_EVENTS = 10_000;
+const MAX_ENTRY_BYTES = 128 * 1024;
 const hash = (value: unknown): string => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+// The transaction ID alone does not preserve the entire signed input text.
+const signedInputs = (tx: Transaction): string => hash(tx.inputs.map(input => [input.scriptSig, input.witness]));
 
 export type SettlementStatus =
+  | "prepared"
   | "submitted"
   | "confirmed"
   | "pending_reconfirm"
@@ -28,7 +33,9 @@ export interface FundedSettlementRecord {
   jobId: string;
   network: string;
   status: SettlementStatus;
+  resumeStatus?: "prepared" | "submitted" | "pending_reconfirm";
   txid?: Hash256;
+  signedInputsSha256?: string;
   resultCommitment?: string;
   workerScriptPubKey?: string;
   minPayoutSatoshis?: string;
@@ -46,20 +53,23 @@ export interface SettlementChainView {
   getChainInfo(): { tipHeight: number; tipHash: Hash256 };
   getBlockAtHeight(height: number): Block | null;
   getMempool(): Transaction[];
+  checkTransaction(tx: Transaction): { ok: boolean; error?: string };
   submitTransaction(tx: Transaction): { ok: boolean; error?: string };
 }
 
 type SettlementEvent =
   | {
-      kind: "submit";
+      kind: "prepare" | "submit"; // Older journals record a submission in one entry.
       jobId: string;
       txid: Hash256;
+      signedInputsSha256?: string;
       resultCommitment: string;
       workerScriptPubKey: string;
       minPayoutSatoshis: string;
       anchorScript: string;
       inputs: string[];
     }
+  | { kind: "accepted"; jobId: string; txid: Hash256 }
   | {
       kind: "confirm";
       jobId: string;
@@ -139,14 +149,17 @@ export function verifyJobSettlementTransaction(
 function transition(records: Map<string, FundedSettlementRecord>, event: SettlementEvent, network: string): void {
   const existing = records.get(event.jobId);
 
-  if (event.kind === "submit") {
+  if (event.kind === "prepare" || event.kind === "submit") {
     if (existing) throw new Error(`Settlement record already exists for job ${event.jobId}`);
     if (!/^[0-9a-f]{64}$/i.test(event.txid)) throw new Error("Invalid settlement txid");
+    if ((event.kind === "prepare" || event.signedInputsSha256 !== undefined)
+        && !/^[0-9a-f]{64}$/.test(event.signedInputsSha256 ?? "")) throw new Error("Missing signed input digest");
     records.set(event.jobId, {
       jobId: event.jobId,
       network,
-      status: "submitted",
+      status: event.kind === "prepare" ? "prepared" : "submitted",
       txid: event.txid.toLowerCase(),
+      signedInputsSha256: event.signedInputsSha256,
       resultCommitment: event.resultCommitment,
       workerScriptPubKey: event.workerScriptPubKey.toLowerCase(),
       minPayoutSatoshis: event.minPayoutSatoshis,
@@ -173,9 +186,16 @@ function transition(records: Map<string, FundedSettlementRecord>, event: Settlem
   if (existing.status === "cancelled_refunded") throw new Error(`Job ${event.jobId} is cancelled`);
   if (existing.txid !== event.txid.toLowerCase()) throw new Error(`Settlement txid mismatch for ${event.jobId}`);
 
+  if (event.kind === "accepted") {
+    if (existing.status !== "prepared") throw new Error("Settlement was not awaiting acceptance");
+    existing.status = "submitted";
+    return;
+  }
+
   if (event.kind === "conflict_cleared") {
-    if (existing.status !== "orphaned_invalid") throw new Error("No settlement conflict to clear");
-    existing.status = existing.reorgCount ? "pending_reconfirm" : "submitted";
+    if (existing.status !== "orphaned_invalid" || !existing.resumeStatus) throw new Error("No settlement conflict to clear");
+    existing.status = existing.resumeStatus;
+    delete existing.resumeStatus;
     return;
   }
 
@@ -186,6 +206,7 @@ function transition(records: Map<string, FundedSettlementRecord>, event: Settlem
       existing.reorgCount += 1;
     }
     existing.status = "confirmed";
+    delete existing.resumeStatus;
     existing.confirmedBlockHash = event.blockHash;
     existing.confirmedHeight = event.blockHeight;
     return;
@@ -203,6 +224,8 @@ function transition(records: Map<string, FundedSettlementRecord>, event: Settlem
   }
 
   if (event.kind === "orphan_invalid") {
+    if (existing.status === "orphaned_invalid") return;
+    existing.resumeStatus = existing.status === "confirmed" ? "pending_reconfirm" : existing.status;
     if (existing.status === "confirmed") {
       existing.lastOrphanedBlockHash = existing.confirmedBlockHash;
       existing.lastOrphanedHeight = existing.confirmedHeight;
@@ -238,7 +261,7 @@ export class FundedSettlementLedger {
         throw new Error("Unexpected or missing settlement journal entry");
       }
       const path = join(this.directory, files[i]!);
-      if (statSync(path).size > 128 * 1024) throw new Error("Oversized settlement journal entry");
+      if (statSync(path).size > MAX_ENTRY_BYTES) throw new Error("Oversized settlement journal entry");
       const record = JSON.parse(readFileSync(path, "utf8")) as {
         previous: string;
         event: SettlementEvent;
@@ -255,24 +278,24 @@ export class FundedSettlementLedger {
 
   private append(event: SettlementEvent): FundedSettlementRecord {
     const state = this.read();
-    if (state.count >= MAX_EVENTS) throw new Error("Settlement journal full");
+    const required = event.kind === "prepare" ? 2 : 1;
+    if (state.count + required > MAX_EVENTS) throw new Error("Settlement journal full");
     transition(state.records, event, this.network);
-    const entry = { previous: state.previous, event, checksum: hash([state.previous, event]) };
+    const entry = JSON.stringify({ previous: state.previous, event, checksum: hash([state.previous, event]) });
+    if (Buffer.byteLength(entry) > MAX_ENTRY_BYTES) throw new Error("Oversized settlement journal entry");
     const fd = openSync(join(this.directory, `${String(state.count).padStart(8, "0")}.json`), "wx", 0o600);
     try {
-      writeFileSync(fd, JSON.stringify(entry));
+      writeFileSync(fd, entry);
       fsyncSync(fd);
     } finally {
       closeSync(fd);
     }
+    syncDirectory(this.directory);
     return structuredClone(state.records.get(event.jobId)!);
   }
 
-  /**
-   * Verify work completion + settlement transaction terms, submit the transaction
-   * to the node (or adopt an already-submitted/confirmed copy after a crash),
-   * and persist the durable settlement record.
-   */
+  /** Pin one verified settlement before admission. Only an explicit retry with
+   * the original signed transaction can replay an interrupted submission. */
   submitSettlement(params: {
     jobId: string;
     workerScriptPubKey: string;
@@ -283,52 +306,56 @@ export class FundedSettlementLedger {
     const job = this.workJournal.get(params.jobId);
     if (!job) throw new Error(`Unknown job ${params.jobId}`);
     if (job.network !== this.network) throw new Error(`Job ${params.jobId} belongs to network ${job.network}`);
-    if (this.read().records.has(params.jobId)) {
+    const existing = this.get(params.jobId);
+    if (existing && !["prepared", "submitted", "pending_reconfirm"].includes(existing.status)) {
       throw new Error(`Settlement record already exists for job ${params.jobId}`);
     }
 
-    const verified = verifyJobSettlementTransaction(
-      job,
-      params.workerScriptPubKey,
-      params.minPayoutSatoshis,
-      params.tx,
-    );
+    const { node, jobId } = params;
+    const tx = structuredClone(params.tx);
+    const verified = verifyJobSettlementTransaction(job, params.workerScriptPubKey, params.minPayoutSatoshis, tx);
     if (!verified.ok) throw new Error(verified.error);
 
-    const id = txid(params.tx);
-    const inMempool = params.node.getMempool().some((m) => txid(m) === id);
-    const confirmed = this.scanChain(params.node, [{ txid: id }]).hits.has(id);
-    if (!inMempool && !confirmed) {
-      const submitted = params.node.submitTransaction(params.tx);
-      if (!submitted.ok) throw new Error(`Consensus node rejected settlement tx: ${submitted.error ?? "unknown"}`);
+    const id = txid(tx);
+    const signedInputsSha256 = signedInputs(tx);
+    const workerScriptPubKey = params.workerScriptPubKey.toLowerCase();
+    const minPayoutSatoshis = params.minPayoutSatoshis.toString();
+    const resultCommitment = job.result!.commitment;
+    if (existing && !existing.signedInputsSha256) throw new Error("Legacy settlement can only be reconciled");
+    if (existing && (existing.txid !== id || existing.signedInputsSha256 !== signedInputsSha256
+        || existing.resultCommitment !== resultCommitment
+        || existing.workerScriptPubKey !== workerScriptPubKey || existing.minPayoutSatoshis !== minPayoutSatoshis)) {
+      throw new Error("Cannot retry with a different settlement");
     }
 
-    this.append({
-      kind: "submit",
-      jobId: params.jobId,
-      txid: id,
-      resultCommitment: job.result!.commitment,
-      workerScriptPubKey: params.workerScriptPubKey.toLowerCase(),
-      minPayoutSatoshis: params.minPayoutSatoshis.toString(),
-      anchorScript: verified.anchorScript,
-      inputs: params.tx.inputs.map((i) => `${i.prevOut.txid}:${i.prevOut.vout}`),
-    });
-
-    this.reconcile(params.node);
-    return this.get(params.jobId)!;
+    const known = this.scanChain(node, [{ txid: id }]).hits.get(id)?.tx ?? node.getMempool().find(m => txid(m) === id);
+    if (known && signedInputs(known) !== signedInputsSha256) throw new Error("Stored settlement inputs differ");
+    if (!existing) {
+      if (!known) {
+        const check = node.checkTransaction(tx);
+        if (!check.ok) throw new Error(`Consensus node rejected settlement tx: ${check.error ?? "unknown"}`);
+      }
+      this.append({
+        kind: known ? "submit" : "prepare",
+        jobId, txid: id, signedInputsSha256, resultCommitment, workerScriptPubKey, minPayoutSatoshis,
+        anchorScript: verified.anchorScript,
+        inputs: tx.inputs.map(i => `${i.prevOut.txid}:${i.prevOut.vout}`),
+      });
+    }
+    if (!known) {
+      const submitted = node.submitTransaction(tx);
+      if (!submitted.ok) throw new Error(`Consensus node rejected settlement tx: ${submitted.error ?? "unknown"}`);
+    }
+    this.reconcile(node);
+    return this.get(jobId)!;
   }
 
   /** Cancel/refund a funded job via buyer signature and record terminal cancellation. */
-  cancelAuthorizedJob(params: {
-    jobId: string;
-    buyerPublicKey: string;
-    buyerSignature: string;
-    reason?: string;
-  }): FundedSettlementRecord {
+  cancelAuthorizedJob(params: BuyerCancellation): FundedSettlementRecord {
     if (this.read().records.has(params.jobId)) {
       throw new Error(`Cannot cancel job ${params.jobId} after settlement tracking started`);
     }
-    this.workJournal.cancelAuthorized(params);
+    if (!this.workJournal.hasAuthorizedCancellation(this.network, params)) this.workJournal.cancelAuthorized(params);
     return this.append({
       kind: "cancel",
       jobId: params.jobId,
@@ -340,6 +367,7 @@ export class FundedSettlementLedger {
   reconcile(node: SettlementChainView): FundedSettlementRecord[] {
     const { records } = this.read();
     const { hits, spent } = this.scanChain(node, records.values());
+    let pending: Map<Hash256, Transaction> | undefined;
 
     for (const rec of records.values()) {
       if (rec.status === "cancelled_refunded" || !rec.txid) continue;
@@ -373,8 +401,15 @@ export class FundedSettlementLedger {
           orphanedBlockHash: rec.confirmedBlockHash!,
           orphanedHeight: rec.confirmedHeight!,
         });
-      } else if (rec.status === "orphaned_invalid") {
-        this.append({ kind: "conflict_cleared", jobId: rec.jobId, txid: rec.txid });
+      } else {
+        const state = rec.status === "orphaned_invalid"
+          ? this.append({ kind: "conflict_cleared", jobId: rec.jobId, txid: rec.txid }) : rec;
+        if (state.status !== "prepared") continue;
+        pending ??= new Map(node.getMempool().map(tx => [txid(tx), tx]));
+        const tx = pending.get(rec.txid);
+        if (tx && signedInputs(tx) === rec.signedInputsSha256) {
+          this.append({ kind: "accepted", jobId: rec.jobId, txid: rec.txid });
+        }
       }
     }
 
@@ -392,7 +427,7 @@ export class FundedSettlementLedger {
   /** Retain only journal matches. Finish the scan before changing any record. */
   private scanChain(node: SettlementChainView, records: Iterable<Pick<FundedSettlementRecord, "txid" | "inputs">>) {
     const targets = new Set<Hash256>();
-    const hits = new Map<Hash256, { blockHash: Hash256; blockHeight: number }>();
+    const hits = new Map<Hash256, { blockHash: Hash256; blockHeight: number; tx: Transaction }>();
     const inputs = new Set<string>();
     const spent = new Set<string>();
     for (const rec of records) {
@@ -411,7 +446,7 @@ export class FundedSettlementLedger {
       if (h === 0) break;
       for (const tx of block.transactions) {
         const id = txid(tx);
-        if (targets.has(id)) hits.set(id, { blockHash: expected, blockHeight: h });
+        if (targets.has(id)) hits.set(id, { blockHash: expected, blockHeight: h, tx });
         if (!inputs.size) continue;
         for (const { prevOut } of tx.inputs) {
           const key = `${prevOut.txid}:${prevOut.vout}`;
