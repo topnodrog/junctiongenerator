@@ -94,6 +94,32 @@ describe("binary block codec", () => {
     const buf = encodeBlock(sampleBlock());
     expect(() => decodeBlock(buf.subarray(0, buf.length - 5))).toThrow(RangeError);
   });
+
+  test("keeps signed input text in input order without changing the original record prefix", () => {
+    const block = sampleBlock();
+    const input = (scriptSig: string, vout: number) => ({
+      prevOut: { txid: "ab".repeat(32), vout }, scriptSig, sequence: 0xffffffff,
+    });
+    const tx = block.transactions[0];
+    tx.inputs = [input("abcd 9876", 0), input("00aa", 1)];
+    block.transactions.push({ ...tx, inputs: [input("BCDE  aa11", 2), input(" 0123 4567", 3)] });
+    const encoded = encodeBlock(block);
+    expect(decodeBlock(encoded).transactions).toEqual(block.transactions);
+
+    const legacy = structuredClone(block);
+    for (const item of legacy.transactions.flatMap(t => t.inputs)) {
+      item.scriptSig = Buffer.from(item.scriptSig, "hex").toString("hex");
+    }
+    const original = encodeBlock(legacy);
+    expect(encoded.subarray(0, original.length)).toEqual(original);
+    expect(decodeBlock(original).transactions).toEqual(legacy.transactions);
+    expect(() => decodeBlock(encoded.subarray(0, -1))).toThrow(RangeError);
+    expect(() => decodeBlock(Buffer.concat([encoded, Buffer.of(0)]))).toThrow(RangeError);
+    expect(() => decodeBlock(Buffer.concat([original, Buffer.from("JGS2")]))).toThrow(/Unknown block extension/);
+    const mismatch = Buffer.from(encoded);
+    mismatch[original.length + 4] = 1; // The first saved prefix has four hex characters.
+    expect(() => decodeBlock(mismatch)).toThrow(/disagrees/);
+  });
 });
 
 describe("BlockStore", () => {
@@ -168,7 +194,11 @@ describe("BlockStore", () => {
     const first = sampleBlock();
     const second = sampleBlock();
     second.transactions[0]!.outputs[0]!.value = 9n;
+    second.transactions[0].inputs = [{
+      prevOut: { txid: "cd".repeat(32), vout: 2 }, scriptSig: "abcd ef12", sequence: 0xffffffff,
+    }];
     store.rewrite([first, second]);
+    expect(new BlockStore(rewriteDir).loadAll()[1].transactions).toEqual(second.transactions);
     expect(store.loadAll().map((b) => b.transactions[0]!.outputs[0]!.value)).toEqual([
       123n * BASE_UNITS_PER_JGC,
       9n,
