@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { check, work } from "./batch.mjs";
 import { testNode } from "./network.mjs";
 import { collect, hash, hostedRound, publicBatch, read, workers } from "./replay.mjs";
+import { recoverCopies } from "./storage.mjs";
 
 const { GITHUB_SHA: revision, GITHUB_RUN_ID: id, GITHUB_RUN_ATTEMPT: attempt, RUNNER_OS: os,
   GITHUB_STEP_SUMMARY: summary, RUNNER_TEMP: temp } = process.env;
@@ -18,10 +19,12 @@ console.log = console.debug = console.info = console.warn = console.error = () =
 if (process.argv[2] === "score") {
   const node = testNode();
   const batch = publicBatch(work(round, slot, node.getChainInfo(), node.getCurrentDifficultyBits()));
-  const bytes = JSON.stringify(batch);
+  const bytes = await recoverCopies(Buffer.from(JSON.stringify(batch)));
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, os + ".json"), bytes, { flag: "wx" });
-  announce(os + " scored " + batch.values.length + " entries. Signed batch SHA-256 " + hash(bytes));
+  const storage = os + " scored " + batch.values.length + " entries and recovered both encrypted copies in turn on one host. Signed batch SHA-256 " + hash(bytes);
+  announce(storage);
+  process.stdout.write(storage + "\n");
 } else {
   check(process.argv[2] === "review" && os === "Windows", "Windows reviewer required.");
   const batches = workers.map(platform => {
