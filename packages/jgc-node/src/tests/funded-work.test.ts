@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
+import { cpSync, mkdtempSync, readdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
@@ -244,6 +244,77 @@ describe("useful compute P2P receipt and consensus settlement lifecycle", () => 
     }
   }, 20000);
 
+  it.each(["before", "after"])("recovers a stop %s node acceptance without allowing another payment", when => {
+    const genesis = fundedGenesis(buyerKey.publicKey);
+    const buyer = pqScriptPubKey(buyerKey.publicKey);
+    genesis.transactions[1].outputs.push({ value: J(10n), scriptPubKey: buyer });
+    const node = new JGCNode({
+      listenPort: 0, rpcPort: 0, networkMagic: 0xD9B4BEF9, maxPeers: 8,
+      enableBroker: false, junctionGeneratorMode: false,
+    }, genesis);
+    const network = "interrupted";
+    const openWork = () => new AssignedWorkJournal(join(tempRoot, "work"), network, () => 100);
+    const openLedger = () => new FundedSettlementLedger(join(tempRoot, "ledger"), network, openWork());
+    const work = openWork();
+    work.credit("funding", "buyer", "60");
+    work.createFunded("job", 1, [2], [3], "buyer", "60", 300);
+    const job = work.leaseToKey("job", workerKey.publicKey, 60);
+    const result = workResultCommitment(job, "6");
+    work.completeSigned("job", workerKey.publicKey, job.lease!.leaseId, "6", result,
+      pqSignHash(workerKey.privateKey, workResultSignatureHash(job, "6")));
+    const terms = { jobId: "job", workerScriptPubKey: pqScriptPubKey(workerKey.publicKey), minPayoutSatoshis: J(6n) };
+    const pay = (vout: number): Transaction => {
+      const tx: Transaction = {
+        version: 1, locktime: 0,
+        inputs: [{ prevOut: { txid: txid(genesis.transactions[1]), vout }, scriptSig: "", sequence: 0xffffffff }],
+        outputs: [
+          { value: J(6n), scriptPubKey: terms.workerScriptPubKey },
+          { value: 0n, scriptPubKey: buildJobSettlementAnchorScript(network, "job", result) },
+        ],
+      };
+      tx.inputs[0].scriptSig = pqScriptSig(pqSignHash(buyerKey.privateKey, txSigHash(tx)), buyerKey.publicKey);
+      return tx;
+    };
+
+    const tx = pay(0);
+    const other = pay(1); // Independently spendable, so the node alone cannot deduplicate this job.
+    const incomplete = structuredClone(tx);
+    incomplete.inputs[0].scriptSig = incomplete.inputs[0].scriptSig.split(" ")[0];
+    expect(() => openLedger().submitSettlement({ ...terms, tx: incomplete, node })).toThrow(/rejected/);
+    expect(openLedger().list()).toEqual([]);
+    const submit = node.submitTransaction.bind(node);
+    node.submitTransaction = payment => {
+      if (when === "after") expect(submit(payment).ok).toBe(true);
+      throw new Error("simulated stop");
+    };
+    expect(() => openLedger().submitSettlement({ ...terms, tx, node })).toThrow("simulated stop");
+    node.submitTransaction = submit;
+    expect(node.getMempool().map(txid)).toEqual(when === "after" ? [txid(tx)] : []);
+    const restarted = openLedger();
+    expect(node.checkTransaction(other).ok).toBe(true);
+    expect(() => restarted.submitSettlement({ ...terms, tx: other, node })).toThrow(/different settlement/);
+    expect(() => restarted.submitSettlement({ ...terms, tx: incomplete, node })).toThrow(/different settlement/);
+    expect(() => restarted.submitSettlement({ ...terms, tx, node, minPayoutSatoshis: 1n })).toThrow(/different settlement/);
+    expect(restarted.get("job")).toMatchObject({ txid: txid(tx), status: "prepared" });
+    expect(restarted.reconcile(node)[0].status).toBe(when === "after" ? "submitted" : "prepared");
+    expect(node.getMempool().map(txid)).toEqual(when === "after" ? [txid(tx)] : []);
+    expect(restarted.submitSettlement({ ...terms, tx, node })).toMatchObject({ status: "submitted", txid: txid(tx) });
+    expect(node.getMempool().map(txid)).toEqual([txid(tx)]);
+    expect(openWork().balance(workMinerIdentity(workerKey.publicKey))).toBe(60n);
+
+    const adopted = new FundedSettlementLedger(join(tempRoot, "adopted"), network, work);
+    expect(() => adopted.submitSettlement({ ...terms, tx: incomplete, node })).toThrow(/inputs differ/);
+    expect(adopted.submitSettlement({ ...terms, tx, node }).status).toBe("submitted");
+    // Old single-entry journals can still observe confirmations but cannot send again.
+    const path = join(tempRoot, "adopted", "00000000.json");
+    const old = JSON.parse(readFileSync(path, "utf8"));
+    delete old.event.signedInputsSha256;
+    old.checksum = createHash("sha256").update(JSON.stringify([old.previous, old.event])).digest("hex");
+    writeFileSync(path, JSON.stringify(old));
+    expect(adopted.reconcile(node)[0].status).toBe("submitted");
+    expect(() => adopted.submitSettlement({ ...terms, tx, node })).toThrow(/Legacy/);
+  });
+
   it("traces buyer authorization, consensus settlement, restart persistence, and cancellation", async () => {
     const genesis = fundedGenesis(buyerKey.publicKey);
     const nodeDir = join(tempRoot, "node");
@@ -355,7 +426,12 @@ describe("useful compute P2P receipt and consensus settlement lifecycle", () => 
     expect(reopened.reconcile(cold)).toEqual([submitted]);
     expect(reopened.reconcile(cold)).toEqual([submitted]);
     expect(cold.getMempool()).toHaveLength(0);
-    expect(readdirSync(settlementDir)).toHaveLength(1);
+    expect(readdirSync(settlementDir)).toHaveLength(2); // preparation and observed acceptance
+    const retry = { jobId: "job-1", workerScriptPubKey: workerScript, minPayoutSatoshis: J(6n), tx: settlementTx, node: cold };
+    expect(reopened.submitSettlement(retry)).toEqual(submitted);
+    expect(reopened.submitSettlement(retry)).toEqual(submitted);
+    expect(cold.getMempool().map(txid)).toEqual([txid(settlementTx)]);
+    expect(readdirSync(settlementDir)).toHaveLength(2);
     expect(work.balance(workMinerIdentity(workerKey.publicKey))).toBe(60n);
 
     // Confirm settlement in block 1.
@@ -380,7 +456,8 @@ describe("useful compute P2P receipt and consensus settlement lifecycle", () => 
       expect(() => ledger.reconcile({
         getChainInfo: () => node.getChainInfo(),
         getBlockAtHeight: h => h === 0 ? gap : node.getBlockAtHeight(h),
-        getMempool: () => [], submitTransaction: () => { throw new Error("Unexpected submission"); },
+        getMempool: () => [], checkTransaction: () => { throw new Error("Unexpected check"); },
+        submitTransaction: () => { throw new Error("Unexpected submission"); },
       })).toThrow("Incomplete active chain");
     }
     expect(ledger.get("job-1")).toEqual(confirmed);
@@ -425,21 +502,33 @@ describe("useful compute P2P receipt and consensus settlement lifecycle", () => 
       buyerKey.privateKey,
       workCancelSignatureHash("jgc-settlement-test", "job-cancel", buyerId, "expired-lease"),
     );
-    expect(() => restartedLedger.cancelAuthorizedJob({
+    const cancellation = {
       jobId: "job-cancel",
       buyerPublicKey: buyerKey.publicKey,
       buyerSignature: cancelSig,
       reason: "expired-lease",
-    })).toThrow("active");
+    };
+    expect(() => restartedLedger.cancelAuthorizedJob(cancellation)).toThrow("active");
 
     now = 1030;
-    const cancelled = restartedLedger.cancelAuthorizedJob({
-      jobId: "job-cancel",
-      buyerPublicKey: buyerKey.publicKey,
-      buyerSignature: cancelSig,
-      reason: "expired-lease",
-    });
+    const wrongNetwork = new FundedSettlementLedger(join(tempRoot, "other"), "other", restartedWork);
+    expect(() => wrongNetwork.cancelAuthorizedJob(cancellation)).toThrow(/network/);
+    expect(restartedWork.balance(buyerId)).toBe(20n);
+    // Reopen settlement tracking from just before the work journal recorded the refund.
+    const backup = join(tempRoot, "before-refund");
+    cpSync(settlementDir, backup, { recursive: true });
+    expect(restartedLedger.cancelAuthorizedJob(cancellation).status).toBe("cancelled_refunded");
+    const afterRefund = readdirSync(workDir);
+    const recovered = new FundedSettlementLedger(backup, "jgc-settlement-test",
+      new AssignedWorkJournal(workDir, "jgc-settlement-test", () => now));
+    expect(() => recovered.cancelAuthorizedJob({ ...cancellation, reason: "changed" })).toThrow(/cancellation/);
+    expect(() => recovered.cancelAuthorizedJob({ ...cancellation, buyerSignature: "00" })).toThrow(/cancellation/);
+    expect(recovered.get("job-cancel")).toBeUndefined();
+    const cancelled = recovered.cancelAuthorizedJob(cancellation);
+    expect(cancelled.cancellationReason).toBe("expired-lease");
     expect(cancelled.status).toBe("cancelled_refunded");
+    expect(() => recovered.cancelAuthorizedJob(cancellation)).toThrow("tracking started");
+    expect(readdirSync(workDir)).toEqual(afterRefund);
     expect(restartedWork.balance(buyerId)).toBe(40n);
     expect(() => restartedLedger.submitSettlement({
       jobId: "job-cancel",
@@ -500,7 +589,7 @@ describe("useful compute P2P receipt and consensus settlement lifecycle", () => 
     })).toThrow("expected amount");
 
     expect(() => new FundedSettlementLedger(settlementDir, "other-network", restartedWork)).toThrow("Corrupt");
-    writeFileSync(join(settlementDir, "00000003.json"), '{"previous":');
+    writeFileSync(join(settlementDir, "00000004.json"), '{"previous":');
     expect(() => new FundedSettlementLedger(settlementDir, "jgc-settlement-test", restartedWork)).toThrow();
   });
 });

@@ -344,6 +344,10 @@ describe("fork choice + reorg", () => {
       // This backup has never seen a confirmation.
       const backup = join(dir, "before-confirmation");
       cpSync(join(dir, "settlement"), backup, { recursive: true });
+      const preparing = join(dir, "before-acceptance");
+      const interrupted = new FundedSettlementLedger(preparing, "reorg-invalid", work);
+      cpSync(join(backup, "00000000.json"), join(preparing, "00000000.json"));
+      expect(interrupted.get("job-conflict")?.status).toBe("prepared");
 
       const a1 = pA.produceBlock(contribs(1), [settlementTx]); pA.confirmBlock(a1);
       await feed(n, a1);
@@ -376,6 +380,7 @@ describe("fork choice + reorg", () => {
       expect(n.getMempool()).toHaveLength(0);
       const restored = new FundedSettlementLedger(backup, "reorg-invalid", work);
       expect(restored.reconcile(n)[0]).toMatchObject({ status: "orphaned_invalid", reorgCount: 0 });
+      expect(interrupted.reconcile(n)[0].status).toBe("orphaned_invalid");
 
       // The competing spend itself can be displaced. No payment is implied.
       const pC = new BlockProducer(genesis, { timeOffsetSec: 15 });
@@ -391,6 +396,7 @@ describe("fork choice + reorg", () => {
       })]);
       expect(ledger.reconcile(n)).toEqual(recovered);
       expect(restored.reconcile(n)[0]).toMatchObject({ status: "submitted", reorgCount: 0 });
+      expect(interrupted.reconcile(n)[0].status).toBe("prepared");
       expect(new FundedSettlementLedger(backup, "reorg-invalid", work).list()).toEqual(restored.list());
       expect(n.getUTXOSet().has(txid(settlementTx), 0)).toBe(false);
     } finally {

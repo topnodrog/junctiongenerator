@@ -112,6 +112,7 @@ describe("mempool DoS bounds (fee floor + capacity eviction)", () => {
     const node = nodeWith({ minRelayFeeRate: 10n ** 12n });
     fundN(node, 1, J(10n));
     const r = node.submitTransaction(spend1(0, J(10n), 1n)); // 1 base-unit fee ≪ floor·size
+    expect(node.checkTransaction(spend1(0, J(10n), 1n))).toEqual(r);
     expect(r.ok).toBe(false);
     expect(r.error).toMatch(/min relay/);
     expect(node.getMempool()).toHaveLength(0);
@@ -132,6 +133,8 @@ describe("mempool DoS bounds (fee floor + capacity eviction)", () => {
     expect(node.submitTransaction(lowFee).ok).toBe(true);
     expect(node.submitTransaction(midFee).ok).toBe(true);
     expect(node.getMempool()).toHaveLength(2);  // at capacity
+    expect(node.checkTransaction(hiFee).ok).toBe(true);
+    expect(node.getMempool().map(txid)).toEqual([txid(lowFee), txid(midFee)]);
 
     // hiFee (rate > cheapest) evicts lowFee; size stays at the cap.
     expect(node.submitTransaction(hiFee).ok).toBe(true);
