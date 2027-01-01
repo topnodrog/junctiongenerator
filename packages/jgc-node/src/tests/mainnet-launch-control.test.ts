@@ -4,6 +4,7 @@ import { linkSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  canonicalJson,
   evaluateGateLedger,
   evaluateLaunchPolicy,
   evaluateLaunchRequest,
@@ -20,6 +21,7 @@ import {
 } from "../config/mainnet-launch-control.js";
 import { getCumulativeSupply } from "../consensus/emission.js";
 import { suiteDigest } from "../config/gate-ci.js";
+import { GOVERNANCE_DRILL, rehearseGovernance, type Observation } from "../config/governance.js";
 import { MAINNET_GATE_KEYS, MAINNET_READINESS, type MainnetGateKey } from "../config/mainnet-readiness.js";
 import { MAINNET_NETWORK, networkGenesisHash } from "../config/networks.js";
 import { evaluateProofRegistryManifest } from "../crypto/proof-registry.js";
@@ -202,7 +204,34 @@ function rebuildFixture(manifestChange = {}, bomChange = {}, rebuildChange = {})
   };
 }
 
-function evidenceRecord(gate: MainnetGateKey): SignedEnvelope<GateEvidencePayload> {
+const successor = key(releaseA.keyId, "release-signer");
+
+function governanceFixture(bindRelease = true, trust = policy) {
+  const release = { commit: COMMIT, specSha256: hash("governance/governance-spec"), testsSha256: hash("governance/governance-tests") };
+  const limits = { totalUnits: 9, perJobUnits: 6, delayBlocks: 4 };
+  const drill = rehearseGovernance({ policy: trust, ...limits, ...(bindRelease ? { release } : {}) }, "new");
+  const history: Observation[] = [];
+  function step(height: number, action: object, ...signers: TestKey[]) {
+    if (trust.minIndependentReviewers === 2) signers.push(secondReviewer);
+    const payload = { kind: GOVERNANCE_DRILL, schemaVersion: 1, previous: drill.status().checkpoint, height, action };
+    const entry = { height, signed: canonicalJson(signedRecord(payload, signers)) };
+    history.push(entry);
+    return drill.review(entry).checkpoint;
+  }
+  const version = MAINNET_NETWORK.consensusVersion + 1;
+  step(1, { type: "allocate", job: hash("first"), units: 6 }, releaseA, reviewer);
+  step(2, { type: "schedule", version, artifact: hash("cancelled") }, releaseA, reviewer);
+  step(3, { type: "pause" }, releaseB, reviewer);
+  const recoveryCheckpoint = step(4, { type: "rotate", keyId: releaseA.keyId, publicKeyPem: successor.publicKeyPem },
+    releaseB, reviewer, successor);
+  step(5, { type: "resume" }, successor, reviewer);
+  step(6, { type: "allocate", job: hash("second"), units: 3 }, successor, reviewer);
+  step(7, { type: "schedule", version, artifact: hash("replacement") }, successor, reviewer);
+  const checkpoint = step(11, { type: "activate", artifact: hash("replacement") }, successor, reviewer);
+  return { kind: "jgc-governance-recovery/v1", ...limits, release, history, recoveryCheckpoint, checkpoint };
+}
+
+function evidenceRecord(gate: MainnetGateKey, trust = policy): SignedEnvelope<GateEvidencePayload> {
   const requirement = GATE_EVIDENCE_REQUIREMENTS[gate];
   const rebuild = gate === "reproducibleArtifacts" ? rebuildFixture() : undefined;
   const soak: Record<string, string> = gate === "soloSoak" ? soakArtifacts() : {};
@@ -212,7 +241,7 @@ function evidenceRecord(gate: MainnetGateKey): SignedEnvelope<GateEvidencePayloa
   const artifacts = requirement.requiredArtifacts.map(kind => {
     const path = gate + "/" + kind;
     const body = rebuild ? rebuild[kind] : kind === "proof-registry" ? JSON.stringify(proofRegistry())
-      : soak[kind] ?? path;
+      : kind === "recovery-drill-evidence" ? JSON.stringify(governanceFixture(true, trust)) : soak[kind] ?? path;
     writeFileSync(join(evidenceRoot, path), body);
     return { kind, path, sha256: hash(body) };
   });
@@ -237,7 +266,7 @@ function evidenceRecord(gate: MainnetGateKey): SignedEnvelope<GateEvidencePayloa
   return signedRecord(payload, signers);
 }
 
-function ledger(records = MAINNET_GATE_KEYS.map(evidenceRecord)) {
+function ledger(records = MAINNET_GATE_KEYS.map(gate => evidenceRecord(gate))) {
   return { schemaVersion: 1 as const, releaseCommit: COMMIT, records };
 }
 
@@ -274,11 +303,11 @@ function signedRecord<T>(payload: T, signers: TestKey[] = [releaseA, reviewer]) 
   };
 }
 
-function validRequest() {
-  const ledgerValue = ledger();
+function validRequest(trust = policy) {
+  const ledgerValue = ledger(MAINNET_GATE_KEYS.map(gate => evidenceRecord(gate, trust)));
   const ledgerSha256 = sha256Canonical(ledgerValue);
   const record = signedRecord(launchPayload(ledgerSha256));
-  return { ...context, policy, launchRecord: record, ledger: ledgerValue, artifactSha256: SHA, now: NOW };
+  return { ...context, policy: trust, launchRecord: record, ledger: ledgerValue, artifactSha256: SHA, now: NOW };
 }
 
 describe("gate closure and signed launch control", () => {
@@ -322,16 +351,19 @@ describe("gate closure and signed launch control", () => {
   });
 
   it("requires the configured number of independent launch signers even when the total threshold is met", async () => {
-    const request = validRequest();
+    const original = await evaluateLaunchRequest(validRequest());
     const twoReviewerPolicy = { ...policy, minIndependentReviewers: 2 };
-    const insufficient = await evaluateLaunchRequest({ ...request, policy: twoReviewerPolicy });
+    const request = validRequest(twoReviewerPolicy);
+    const insufficient = await evaluateLaunchRequest(request);
+    expect(insufficient.gates.governance.evidenceSatisfied).toBe(true);
     expect(insufficient.ready).toBe(false);
     expect(insufficient.reasons).toContain("expected 2 independent reviewer signatures, received 1");
 
     const launchRecord = signedRecord(request.launchRecord.payload, [releaseA, reviewer, secondReviewer]);
-    const satisfied = await evaluateLaunchRequest({ ...request, policy: twoReviewerPolicy, launchRecord });
+    const satisfied = await evaluateLaunchRequest({ ...request, launchRecord });
+    expect(satisfied.gates.governance.evidenceSatisfied).toBe(true);
     expect(satisfied.signers).toEqual([releaseA.keyId, reviewer.keyId, secondReviewer.keyId]);
-    expect(satisfied.reasons).toEqual((await evaluateLaunchRequest(request)).reasons);
+    expect(satisfied.reasons).toEqual(original.reasons);
   });
 
   it("rejects a policy whose independent quorum exceeds its reviewer pool", async () => {
@@ -341,6 +373,51 @@ describe("gate closure and signed launch control", () => {
     const result = await evaluateGateLedger(ledger(), invalid);
     expect(result.satisfied).toBe(false);
     expect(Object.values(result.gates).every((gate) => !gate.evidenceSatisfied)).toBe(true);
+  });
+
+  it("does not accept an opaque file as recovery evidence even with a matching digest and signatures", async () => {
+    const { payload } = evidenceRecord("governance");
+    const artifacts = payload.artifacts.map(a => {
+      if (a.kind !== "recovery-drill-evidence") return a;
+      writeFileSync(join(evidenceRoot, a.path), "completed");
+      return { ...a, sha256: hash("completed") };
+    });
+    const data = ledger([signedRecord({ ...payload, artifacts })]);
+    const result = await evaluateGateLedger(data, evaluateLaunchPolicy(policy), COMMIT, context);
+    expect(result.gates.governance.evidenceSatisfied).toBe(false);
+  });
+
+  it("replays the signed recovery under the enrolled policy and binds both checkpoints to the release files", async () => {
+    const { payload } = evidenceRecord("governance");
+    const check = async (file: unknown, trust = policy, replace?: string) => {
+      const artifacts = payload.artifacts.map(a => {
+        const bytes = a.kind === "recovery-drill-evidence" ? JSON.stringify(file) : a.path + (a.kind === replace ? "-changed" : "");
+        writeFileSync(join(evidenceRoot, a.path), bytes);
+        return { ...a, sha256: hash(bytes) };
+      });
+      const data = ledger([signedRecord({ ...payload, artifacts })]);
+      const result = await evaluateGateLedger(data, evaluateLaunchPolicy(trust), COMMIT, context);
+      return result.gates.governance;
+    };
+    const valid = governanceFixture();
+    const { history, release } = valid;
+    for (const change of [
+      governanceFixture(false), { kind: "example" }, { host: "private" }, { policy }, { delayBlocks: 1 },
+      { totalUnits: 30 }, { checkpoint: SHA }, { recoveryCheckpoint: SHA },
+      { recoveryCheckpoint: JSON.parse(history[3].signed).payload.previous },
+      { release: { ...release, commit: "f".repeat(40) } },
+      { history: history.slice(0, -1), checkpoint: JSON.parse(history.at(-1)!.signed).payload.previous },
+      { history: history.map((e, i) => i === 5 ? { ...e, height: 7 } : e) },
+      { history: history.map((e, i) => i === 2 ? { ...e, source: "private" } : e) },
+    ]) {
+      expect((await check({ ...valid, ...change })).evidenceSatisfied).toBe(false);
+    }
+    for (const kind of ["governance-spec", "governance-tests"]) {
+      expect((await check(valid, policy, kind)).evidenceSatisfied).toBe(false);
+    }
+    expect((await check(valid, { ...policy, threshold: 3 })).evidenceSatisfied).toBe(false);
+    expect((await check(valid, { ...policy, minIndependentReviewers: 2 })).evidenceSatisfied).toBe(false);
+    expect((await check(valid)).evidenceSatisfied).toBe(true);
   });
 
   it("counts only named independent reviewers who signed the gate evidence", async () => {
@@ -365,7 +442,7 @@ describe("gate closure and signed launch control", () => {
   });
 
   it("checks each signed gate against its ledger commit without a separate launch record", async () => {
-    const records = MAINNET_GATE_KEYS.map(evidenceRecord);
+    const records = MAINNET_GATE_KEYS.map(gate => evidenceRecord(gate));
     const trust = evaluateLaunchPolicy(policy);
     expect((await evaluateGateLedger(ledger(records), trust, undefined, context)).satisfied).toBe(true);
     const changed = records.map((record) => record.payload.gate === "governance"

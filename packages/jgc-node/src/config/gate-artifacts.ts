@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { validSoak } from "./release-soak.js";
+import { validGovernanceRecovery } from "./governance.js";
 import { evaluateProofRegistryManifest, type ProofRegistryManifest } from "../crypto/proof-registry.js";
 import { MAINNET_NETWORK, networkGenesisHash } from "./networks.js";
 import type { GateArtifact, GateEvidencePayload, PolicyEvaluation } from "./mainnet-launch-control.js";
@@ -26,7 +27,7 @@ function verifyFile(root: string, artifact: GateArtifact): unknown {
     if (lstatSync(path).isSymbolicLink()) throw Error();
   }
   const before = lstatSync(path, { bigint: true });
-  const json = ["proof-registry", "soak-evidence", "soak-log", "inventory", "restore-drill-evidence",
+  const json = ["proof-registry", "soak-evidence", "soak-log", "inventory", "restore-drill-evidence", "recovery-drill-evidence",
     "release-manifest", "sbom", "independent-rebuild-attestation"].includes(artifact.kind);
   if (!before.isFile() || before.nlink !== 1n || before.size === 0n || (json && before.size > 2_097_152n)) throw Error();
   const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -122,6 +123,9 @@ export function verifyGateFiles(payload: GateEvidencePayload, context: GateEvide
     }
   }
   if (new Set(digests.values()).size !== digests.size) return ["distinct artifact kinds reuse the same bytes"];
+  if (payload.gate === "governance" && !validGovernanceRecovery(
+    files.get("recovery-drill-evidence"), payload.releaseCommit, digests, policy,
+  )) return ["governance recovery requires a release-bound signed history, key replacement, preserved budget and delayed upgrade"];
   if (payload.gate === "soloSoak" && !validSoak(payload.releaseCommit, files, digests, policy)) {
     return ["release soak needs recovery drills and matching signed host logs for acceleration and 72 measured hours spanning three settlement cycles"];
   }

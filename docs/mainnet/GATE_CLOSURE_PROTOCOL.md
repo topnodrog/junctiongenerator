@@ -72,6 +72,10 @@ For `proofSystem` the required artifact kinds are `proof-registry`, `ceremony-tr
 
 ### 4.2 Produce the artifacts
 
+For governance, follow the [signed recovery drill](GOVERNANCE.md#release-recovery-evidence).
+The verifier rebuilds authority from the enrolled policy and replays the
+decisions across the saved checkpoint before accepting the artifact.
+
 Every artifact is a real file with a SHA-256 digest. Example payload (save as `proof-system-payload.json`):
 
 ```json

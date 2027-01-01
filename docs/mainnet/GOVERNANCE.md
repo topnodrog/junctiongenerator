@@ -47,3 +47,30 @@ The tests use synthetic heights, units, keys and organizations. Live height
 verification, durable checkpoint custody, real signer enrollment, recovery
 after losing quorum and independent governance review remain open. Never
 reset the history to work around a failed recovery.
+
+## Release recovery evidence
+
+The [gate verifier](../../packages/jgc-node/src/config/gate-artifacts.ts)
+replays the `recovery-drill-evidence` file. A test run with local keys cannot
+satisfy this check. Start a release exercise with the enrolled public policy
+(schema version, network, threshold, minimum independent reviewers and trusted
+keys in policy order). Include `release` in the initial limits before signing.
+
+The file is a JSON object with these exact fields.
+
+| Field | Required value |
+| --- | --- |
+| `kind` | `jgc-governance-recovery/v1` |
+| `release` | `commit` is the release commit. `specSha256` and `testsSha256` are the SHA-256 digests of the exact `governance-spec` and `governance-tests` files. |
+| `totalUnits`, `perJobUnits`, `delayBlocks` | The original signed limits. |
+| `history` | Ordered observations. Each contains just `height` and `signed`, the canonical envelope string. |
+| `recoveryCheckpoint` | The checkpoint retained separately immediately after replacing a key while paused. |
+| `checkpoint` | The final checkpoint after resumption, another allocation and a delayed upgrade. |
+
+Allocate before the pause. The replacement key must sign both its appointment
+and the first decision after recovery, which must resume the exercise. End with
+no pending upgrade. Reviewers should compare observations against the original
+records and check the archived checkpoints independently. A replay can verify
+the decisions but cannot witness a physical outage. Keep the archive private.
+Never include private keys, endpoints, names or raw logs. Gate evidence still
+needs its own signatures, exact-release CI and an independent review.

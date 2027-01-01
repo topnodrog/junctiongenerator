@@ -1,7 +1,7 @@
 /** Offline authority rehearsal. No wallet, deployment, gate or consensus writes. */
 import {
   canonicalJson, evaluateLaunchPolicy, keyFingerprint, sha256Canonical, verifyEnvelope,
-  type LaunchPolicy, type SignedEnvelope,
+  type LaunchPolicy, type PolicyEvaluation, type SignedEnvelope,
 } from "./mainnet-launch-control.js";
 import { MAINNET_NETWORK } from "./networks.js";
 
@@ -9,6 +9,7 @@ export const GOVERNANCE_DRILL = "jgc-governance-rehearsal";
 
 export interface GovernanceLimits {
   policy: LaunchPolicy;
+  release?: { commit: string; specSha256: string; testsSha256: string };
   totalUnits: number;
   perJobUnits: number;
   delayBlocks: number;
@@ -71,6 +72,11 @@ export function rehearseGovernance(limits: GovernanceLimits, saved: "new" | { hi
   const charter = structuredClone(limits);
   const { totalUnits, perJobUnits, delayBlocks } = charter;
   let policy = charter.policy;
+  if (charter.release) {
+    const { commit, specSha256, testsSha256 } = charter.release;
+    if (typeof commit !== "string" || !/^(?!0{40})[0-9a-f]{40}$/.test(commit) ||
+        !digest(specSha256) || !digest(testsSha256)) throw Error("Invalid governance release");
+  }
   if (!evaluateLaunchPolicy(policy).valid || !positive(delayBlocks) || !Number.isSafeInteger(totalUnits) ||
       !Number.isSafeInteger(perJobUnits) || perJobUnits < 0 || perJobUnits > totalUnits) throw Error("Invalid governance limits");
 
@@ -160,4 +166,40 @@ export function rehearseGovernance(limits: GovernanceLimits, saved: "new" | { hi
     if (checkpoint !== saved.checkpoint) throw Error("Governance history does not match the saved checkpoint");
   }
   return { review, status };
+}
+
+/** Rebuild authority from the enrolled keys. The evidence file cannot select its signers or quorum. */
+export function validGovernanceRecovery(
+  file: unknown, commit: string, digests: ReadonlyMap<string, string>, trust: PolicyEvaluation,
+): boolean {
+  try {
+    const record = file as Omit<GovernanceLimits, "policy"> & {
+      kind: string; history: Observation[]; recoveryCheckpoint: string; checkpoint: string;
+    };
+    fields(record, "kind release totalUnits perJobUnits delayBlocks history recoveryCheckpoint checkpoint");
+    if (!trust.valid || !trust.quorum || record.kind !== "jgc-governance-recovery/v1" ||
+        !Array.isArray(record.history) || record.history.length > 256 || !record.release) return false;
+    fields(record.release, "commit specSha256 testsSha256");
+    if (record.release.commit !== commit || record.release.specSha256 !== digests.get("governance-spec") ||
+        record.release.testsSha256 !== digests.get("governance-tests")) return false;
+    const policy: LaunchPolicy = { schemaVersion: 1, network: MAINNET_NETWORK.chainId,
+      ...trust.quorum, trustedKeys: [...trust.keyById.values()] };
+    const { release, totalUnits, perJobUnits, delayBlocks, history, recoveryCheckpoint, checkpoint } = record;
+    const decisions = history.map(event => {
+      fields(event, "height signed");
+      return parse(event.signed);
+    });
+    const split = decisions.findIndex(d => d.payload.previous === recoveryCheckpoint);
+    const rotation = decisions[split - 1]?.payload.action;
+    if (rotation?.type !== "rotate" || decisions[split].payload.action.type !== "resume" ||
+        !decisions[split].signatures.some(s => s.keyId === rotation.keyId)) return false;
+    const restored = rehearseGovernance({ policy, release, totalUnits, perJobUnits, delayBlocks },
+      { history: history.slice(0, split), checkpoint: recoveryCheckpoint });
+    const before = restored.status();
+    if (!before.paused || !before.spent) return false;
+    for (const entry of history.slice(split)) restored.review(entry);
+    const after = restored.status();
+    return after.checkpoint === checkpoint && !after.paused && !after.scheduled &&
+      after.version > before.version && after.spent > before.spent;
+  } catch { return false; }
 }
