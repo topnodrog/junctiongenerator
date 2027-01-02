@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
-import { basename, join, relative, sep } from "node:path";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, relative, sep } from "node:path";
 
 export const RELEASE_MANIFEST_VERSION = 1;
 const MANIFEST_NAME = "RELEASE-MANIFEST.json";
@@ -19,9 +20,47 @@ function comparePath(left, right) {
 }
 
 function assertSafeRelativePath(path) {
-  if (!path || path.startsWith("/") || path.includes("\\") || path.split("/").includes("..")) {
+  if (!path || /[\\:\x00-\x1f]/.test(path) || path.split("/").some(p => !p || p === "." || p === "..")) {
     throw new Error(`unsafe release path: ${path}`);
   }
+}
+
+/** Copy only regular files from the selected Git tree, including their exact stored bytes. */
+export function stageCommittedInputs(root, target, paths, commit) {
+  const git = (args, input) => execFileSync("git", ["--no-replace-objects", "--literal-pathspecs", ...args],
+    { cwd: root, input, maxBuffer: 64 * 1024 * 1024 });
+  if (!/^[a-f0-9]{40}$/.test(commit) || git(["rev-parse", "HEAD"]).toString().trim() !== commit) {
+    throw new Error("JGC_RELEASE_COMMIT must match the checked-out HEAD");
+  }
+  const tree = git(["ls-tree", "-rz", commit, "--", ...paths]);
+  const names = new TextDecoder("utf-8", { fatal: true }).decode(tree);
+  const entries = names.split("\0").filter(Boolean).map(line => {
+    const match = /^100(?:644|755) blob ([a-f0-9]{40})\t(.+)$/.exec(line);
+    if (!match) throw new Error("Expected regular release inputs");
+    const [, id, path] = match;
+    assertSafeRelativePath(path);
+    if (FORBIDDEN_PATH.test(path)) throw new Error("Forbidden release input");
+    return { id, path };
+  });
+  for (const path of paths) {
+    if (!entries.some(e => e.path === path || e.path.startsWith(path + "/"))) throw new Error("Missing release input " + path);
+  }
+  // One Git process for all files. The batch protocol frames each blob by byte length.
+  const data = git(["cat-file", "--batch"], entries.map(e => e.id + "\n").join(""));
+  let offset = 0;
+  for (const { id, path } of entries) {
+    const start = data.indexOf(10, offset) + 1;
+    const [oid, kind, size] = data.toString("ascii", offset, start - 1).split(" ");
+    const end = start + Number(size);
+    if (oid !== id || kind !== "blob" || !/^\d+$/.test(size) || data[end] !== 10) {
+      throw new Error("Invalid Git release input");
+    }
+    const file = join(target, path);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, data.subarray(start, end), { flag: "wx" });
+    offset = end + 1;
+  }
+  if (offset !== data.length) throw new Error("Unexpected Git release data");
 }
 
 function walk(root, directory = root, output = []) {
