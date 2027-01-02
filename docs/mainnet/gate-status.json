@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-28T05:02:20.778Z",
+  "generatedAt": "2027-01-01T14:28:11.871Z",
   "network": "jgc-mainnet-v3",
   "ready": false,
   "policy": {
@@ -168,9 +168,7 @@
       "verificationCommands": [
         "npm test -- --runTestsByPath src/tests/governance.test.ts"
       ],
-      "missingTests": [
-        "src/tests/governance.test.ts"
-      ],
+      "missingTests": [],
       "requiresIndependentReview": true
     },
     {

@@ -174,8 +174,29 @@ terms. The operator can see connection metadata, and the journal holds inputs
 in plaintext. Keep certificates, keys, journal files and individual results
 out of public reports.
 
-The [`usefulServices` gate](gate-status.json) remains open. Separate machines,
-deployment controls, encrypted storage with availability challenges and
-repair, reviewed work proofs and signed evidence still need verification.
-Recomputing this calculation cannot establish independently operated workers,
-commercial demand or model inference.
+## Recover an encrypted result
+
+Each hosted guide worker seals its own public result before upload. It
+checks two files on its host, removes one, repairs it, then removes the
+other. The second repair must use the recovered file. Only the recovered
+public batch goes to the Windows reviewer. The job prints its SHA-256.
+
+[`sealResult`](../../packages/jgc-node/src/broker/replicated-storage.ts)
+accepts up to 128 KiB. The client retains the fresh AES-256-GCM key.
+The authenticated terms bind two distinct storage keys and an expiry.
+Each read requests the full encrypted object with a fresh random challenge.
+The client checks the object digest, the holder's signature and the
+authentication tag. A signed absence allows one repair from the remaining
+copy. A fresh read must confirm it. Silence, corruption and an expired
+contract fail the check. Each operation has at most ten seconds.
+
+From `packages/jgc-node`, run `npm run build`, then
+`npm test -- --runTestsByPath src/tests/replicated-storage.test.ts` and
+`node --test scripts/guide-pilot/replay.test.mjs`. The latter restores
+the archived guide record and rechecks its published digest and scores.
+
+This exercise uses disposable keys and temporary files on one host per job.
+It tests availability at the time of each read. Separate storage operators,
+long-term custody, remote admission controls, funded storage, reviewed work
+proofs and signed evidence remain outstanding for
+[`usefulServices`](gate-status.json).
