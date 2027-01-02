@@ -21,6 +21,28 @@ The JSON records the elapsed time, split and isolated tip hashes, isolated peer 
 
 This is an accelerated, single-host simnet rehearsal with simulated work and zero-value transactions. The mainnet soak gate still requires release-specific real-cadence observations, restart and restore drills, reorg evidence and independent hosts. The rehearsal uses no wallet or public seed.
 
+## Check the report
+
+Use each option once. Both `--blocks 96` and `--blocks=96` work. A missing,
+unknown or repeated option fails before the run. The default output is a
+new file under `.tmp/solo-soak`. An explicit `--output` must be unused.
+An interruption can leave an empty or incomplete file. Keep it separate
+and use another name for the next attempt.
+
+Match the printed SHA-256 to the file. Check the requested height and
+node count, the process exit code, and the final tips. Require exit zero,
+`outcome: "passed"` and agreement at the requested height. For a partition
+test also require a disconnected tail at the split hash and a successful
+reconnect. A shorter run only covers its own height.
+
+A failed run exits nonzero. A `jgc-solo-soak-failure/v1` record lists the
+phase and last observed tips. A rejected candidate also records its height
+and offered and required work in millionths of a simulated unit.
+`producerWindows` uses accepted block timestamps. The first interval
+starts at genesis, so use `elapsedMs` for the duration of this run.
+Keep raw logs private. A checksum alone cannot authenticate an operator
+or close a gate.
+
 ## Measured recovery and stopping point
 
 On December 28, 2026 we tested [71dd9dc](https://github.com/topnodrog/junctiongenerator/commit/71dd9dc20c87e939e61ea6d825bae8eb4272fd5d)

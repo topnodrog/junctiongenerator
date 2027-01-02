@@ -8,7 +8,12 @@
  * it cannot satisfy the independent-security or production-proof gates.
  */
 
-import { mkdirSync, writeFileSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import { closeSync, fsyncSync, mkdirSync, openSync, writeFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
+import { parseArgs } from "node:util";
+import { decodeDifficultyBitsExact, DIFFICULTY_SCALE, RETARGET_WINDOW_BLOCKS } from "../consensus/emission.js";
+import { hashBlockHeader } from "../consensus/block.js";
 import { dirname, resolve } from "node:path";
 import type { NodeConfig } from "../types/index.js";
 import { JGCNode } from "../network/node.js";
@@ -23,24 +28,29 @@ const DEFAULT_BASE_PORT = 29500;
 const MAX_NODES = 9;
 const MAX_BLOCKS = 100_000;
 
-function flag(name: string): string | undefined {
-  const index = process.argv.indexOf(name);
-  return index >= 0 ? process.argv[index + 1] : undefined;
-}
-
-function positiveInteger(raw: string | undefined, fallback: number, name: string, maximum: number): number {
-  if (raw === undefined) return fallback;
-  const value = Number(raw);
-  if (!Number.isSafeInteger(value) || value < 1 || value > maximum) {
-    throw new Error(`${name} must be a positive integer <= ${maximum}`);
+export function soakOptions(args: string[]) {
+  const { tokens, values } = parseArgs({ args, tokens: true, options: {
+    blocks: { type: "string" }, nodes: { type: "string" }, "base-port": { type: "string" }, output: { type: "string" },
+  } });
+  const seen = new Set<string>();
+  for (const token of tokens) {
+    if (token.kind !== "option" || seen.has(token.name)) throw Error("Expected each option once");
+    seen.add(token.name);
   }
-  return value;
+  function count(raw: string | undefined, fallback: number, maximum: number) {
+    if (raw === undefined) return fallback;
+    if (!/^[1-9][0-9]*$/.test(raw) || Number(raw) > maximum) throw Error("Invalid soak count or port");
+    return Number(raw);
+  }
+  if (values.output !== undefined && !values.output.trim()) throw Error("Missing output path");
+  const nodeCount = count(values.nodes, DEFAULT_NODES, MAX_NODES);
+  return {
+    nodeCount,
+    blockCount: count(values.blocks, DEFAULT_BLOCKS, MAX_BLOCKS),
+    basePort: count(values["base-port"], DEFAULT_BASE_PORT, 65_536 - nodeCount),
+    output: values.output ?? ".tmp/solo-soak/" + randomUUID() + ".json",
+  };
 }
-
-const nodeCount = positiveInteger(flag("--nodes"), DEFAULT_NODES, "--nodes", MAX_NODES);
-const blockCount = positiveInteger(flag("--blocks"), DEFAULT_BLOCKS, "--blocks", MAX_BLOCKS);
-const basePort = positiveInteger(flag("--base-port"), DEFAULT_BASE_PORT, "--base-port", 65_000 - MAX_NODES);
-const outputPath = resolve(flag("--output") ?? ".tmp/solo-soak/soak-current.json");
 
 const sleep = (milliseconds: number): Promise<void> => new Promise(resolvePromise => setTimeout(resolvePromise, milliseconds));
 
@@ -57,16 +67,39 @@ async function waitFor(condition: () => boolean, timeoutMs = 30_000): Promise<bo
 const PRODUCTION_INTERVAL_MS = 500;
 const STALL_TIMEOUT_MS = 30_000;
 
+class RejectedBlock extends Error {
+  constructor(readonly height: number, readonly offeredMicros: string, readonly requiredMicros: string) {
+    super("Local block rejected");
+  }
+}
+
 async function produceUntil(node: JGCNode, targetHeight: number): Promise<void> {
   for (let height = node.getChainInfo().tipHeight + 1; height <= targetHeight; height++) {
     await sleep(PRODUCTION_INTERVAL_MS);
     for (const miner of DEFAULT_MINERS) {
       const admission = await node.broadcastComputeProof(makeContribution(miner, height));
-      if (!admission.ok) throw new Error(`simnet contribution at height ${height}: ${admission.error}`);
+      if (!admission.ok) throw new Error("Contribution rejected");
     }
-    const accepted = await node.submitBlock(node.buildBlockCandidate());
-    if (!accepted.ok) throw new Error(`local block at height ${height}: ${accepted.error}`);
+    const block = node.buildBlockCandidate();
+    const accepted = await node.submitBlock(block);
+    if (!accepted.ok) {
+      const offered = block.computeProofs.reduce((sum, c) => sum + BigInt(c.proof.tflopsWeight), 0n);
+      throw new RejectedBlock(height, String(offered * DIFFICULTY_SCALE), String(decodeDifficultyBitsExact(block.header.difficultyBits)));
+    }
   }
+}
+
+// Use accepted headers only. The first interval includes the time since simnet genesis.
+function windows(node: JGCNode) {
+  const result = [];
+  for (let h = RETARGET_WINDOW_BLOCKS; h <= node.getChainInfo().tipHeight; h += RETARGET_WINDOW_BLOCKS) {
+    const first = node.getBlockAtHeight(h - RETARGET_WINDOW_BLOCKS)!.header;
+    const last = node.getBlockAtHeight(h)!.header;
+    const nextBits = node.getBlockAtHeight(h + 1)?.header.difficultyBits ?? node.getCurrentDifficultyBits();
+    result.push({ height: h, headerSeconds: last.timestamp - first.timestamp,
+      nextTargetMicros: String(decodeDifficultyBitsExact(nextBits)) });
+  }
+  return result;
 }
 
 async function confirmTips(nodes: JGCNode[], targetHeight: number, targetHash: string): Promise<void> {
@@ -98,20 +131,27 @@ function config(port: number): NodeConfig {
   };
 }
 
-async function main(): Promise<void> {
-  setQuantumVerifierMode("simnet");
-  await loadVerifierWasm({ mode: "simnet" });
-  const genesis = makeGenesisBlock();
-  const nodes = Array.from({ length: nodeCount }, (_, index) => new JGCNode(config(basePort + index), genesis));
+async function rehearse({ nodeCount, blockCount, basePort }: ReturnType<typeof soakOptions>) {
+  const nodes: JGCNode[] = [];
   const servers: P2PServer[] = [];
   const links: PeerLinks[] = [];
   const startedAt = new Date().toISOString();
-  const startedMs = Date.now();
+  const startedMs = performance.now();
   const url = (port: number): string => `ws://127.0.0.1:${port}`;
-
+  const measured = () => ({
+    mode: "simnet", startedAt, completedAt: new Date().toISOString(), elapsedMs: Math.round(performance.now() - startedMs),
+    genesisHash: nodes[0] && hashBlockHeader(nodes[0].getBlockAtHeight(0)!.header),
+    pauseMs: PRODUCTION_INTERVAL_MS, retargetBlocks: RETARGET_WINDOW_BLOCKS,
+    nodes: nodeCount, blocksRequested: blockCount, blocksProduced: nodes[0]?.getChainInfo().tipHeight ?? 0,
+    producerWindows: nodes[0] ? windows(nodes[0]) : [],
+  });
+  let phase = "startup";
   try {
+    const genesis = makeGenesisBlock();
+    for (let i = 0; i < nodeCount; i++) nodes.push(new JGCNode(config(basePort + i), genesis));
+    phase = "connect";
     for (let index = 0; index < nodes.length; index++) {
-      servers.push(await startP2PServer(nodes[index]!, basePort + index));
+      servers.push(await startP2PServer(nodes[index]!, basePort + index, "127.0.0.1"));
     }
     for (let index = 1; index < nodes.length; index++) {
       links.push(connectToPeers(nodes[index]!, [url(basePort + index - 1)], { retryMs: 250 }));
@@ -124,6 +164,7 @@ async function main(): Promise<void> {
     const producer = nodes[0]!;
     const partitioned = blockCount > 1 && links.length > 0;
     const firstSegment = partitioned ? Math.floor(blockCount / 2) : blockCount;
+    phase = "before-split";
     await produceUntil(producer, firstSegment);
     const firstTip = producer.getChainInfo().tipHash;
     await confirmTips(nodes, firstSegment, firstTip);
@@ -132,10 +173,12 @@ async function main(): Promise<void> {
     let partitionedTipHash = firstTip;
     let isolatedPeerCount: number | null = null;
     if (partitioned) {
+      phase = "isolate";
       const tailNode = nodes.at(-1)!;
       links.at(-1)!.close();
       if (!await waitFor(() => tailNode.peerCount() === 0)) throw new Error("tail did not disconnect");
 
+      phase = "after-split";
       await produceUntil(producer, blockCount);
       const connectedTip = producer.getChainInfo().tipHash;
       await confirmTips(nodes.slice(0, -1), blockCount, connectedTip);
@@ -146,6 +189,7 @@ async function main(): Promise<void> {
       if (isolated.peerCount !== 0 || isolated.tipHeight !== firstSegment || isolated.tipHash !== firstTip) {
         throw new Error("isolated tail did not retain the split checkpoint");
       }
+      phase = "reconnect";
       links[links.length - 1] = connectToPeers(tailNode, [url(basePort + nodeCount - 2)], { retryMs: 250 });
       await confirmTips(nodes, blockCount, connectedTip);
       if (tailNode.peerCount() !== 1) throw new Error("tail did not reconnect to its neighbor");
@@ -154,15 +198,9 @@ async function main(): Promise<void> {
     const finalTips = nodes.map(node => node.getChainInfo());
     const finalTipHash = finalTips[0]!.tipHash;
     const allNodesAgree = finalTips.every(info => info.tipHeight === blockCount && info.tipHash === finalTipHash);
-    const evidence = {
-      schemaVersion: "jgc-solo-soak/v1",
-      mode: "simnet",
-      startedAt,
-      completedAt: new Date().toISOString(),
-      elapsedMs: Date.now() - startedMs,
-      nodes: nodeCount,
-      blocksRequested: blockCount,
-      blocksProduced: producer.getChainInfo().tipHeight,
+    if (!allNodesAgree) throw Error("Final tips differ");
+    return {
+      schemaVersion: "jgc-solo-soak/v1", outcome: "passed" as const, ...measured(),
       topology: "line",
       partition: {
         exercised: partitioned,
@@ -178,18 +216,56 @@ async function main(): Promise<void> {
       finalTips,
       releaseBoundary: "Local simnet evidence only; production proof, economics, fork-choice, and independent review remain required.",
     };
-    mkdirSync(dirname(outputPath), { recursive: true });
-    writeFileSync(outputPath, `${JSON.stringify(evidence, null, 2)}\n`, "utf8");
-    console.log(`[SoloSoak] ${allNodesAgree ? "PASS" : "FAIL"}: ${nodeCount} nodes, ${blockCount} blocks`);
-    console.log(`[SoloSoak] Wrote evidence to ${outputPath}`);
-    if (!allNodesAgree) process.exitCode = 1;
+  } catch (error) {
+    return {
+      schemaVersion: "jgc-solo-soak-failure/v1", outcome: "failed" as const, ...measured(), phase,
+      rejectedBlock: error instanceof RejectedBlock ? {
+        height: error.height, offeredMicros: error.offeredMicros, requiredMicros: error.requiredMicros,
+      } : undefined,
+      lastTips: nodes.map(node => {
+        const { tipHeight, tipHash } = node.getChainInfo();
+        return { tipHeight, tipHash };
+      }),
+    };
   } finally {
     for (const link of links) link.close();
     for (const server of servers) await server.close();
   }
 }
 
-main().catch((error: unknown) => {
-  console.error("[SoloSoak] FATAL:", error);
-  process.exitCode = 1;
-});
+// Claim a new file before opening sockets. An interrupted write is never a prior run's success.
+export async function runSoloSoak(args: string[]) {
+  const options = soakOptions(args);
+  const output = resolve(options.output);
+  mkdirSync(dirname(output), { recursive: true });
+  const fd = openSync(output, "wx", 0o600);
+  try {
+    const result = await rehearse(options);
+    const json = JSON.stringify(result, null, 2) + "\n";
+    writeFileSync(fd, json);
+    fsyncSync(fd);
+    return { result, digest: createHash("sha256").update(json).digest("hex"), output: options.output };
+  } finally { closeSync(fd); }
+}
+
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  try {
+    setQuantumVerifierMode("simnet");
+    await loadVerifierWasm({ mode: "simnet" });
+    const { result, digest, output } = await runSoloSoak(process.argv.slice(2));
+    console.log("[SoloSoak]", result.outcome, result.blocksProduced, "of", result.blocksRequested, "blocks");
+    if (/^\.tmp\/solo-soak\/[a-f0-9-]{36}\.json$/.test(output)) {
+      console.log("[SoloSoak]", output);
+    }
+    console.log("[SoloSoak] Report SHA-256", digest);
+    if (result.outcome === "failed") {
+      console.error("[SoloSoak] Stopped during", result.phase);
+      process.exitCode = 1;
+    }
+  } catch (error) {
+    console.error((error as NodeJS.ErrnoException)?.code === "EEXIST"
+      ? "[SoloSoak] Output already exists. Use a new report file."
+      : "[SoloSoak] No verified result. Check options and use a new writable output file.");
+    process.exitCode = 1;
+  }
+}
