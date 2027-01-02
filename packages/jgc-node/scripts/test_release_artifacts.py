@@ -61,6 +61,60 @@ def generate(script, bundle, output, check=True):
 
 
 class ReleaseArtifacts(unittest.TestCase):
+    def test_source_inputs_use_only_regular_files_from_head(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "checkout"
+            source = repo / "runner"
+            target = Path(tmp) / "output"
+            (source / "src").mkdir(parents=True)
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+
+            def git(*args):
+                return subprocess.check_output([
+                    "git", "-c", "user.name=Fixture", "-c", "user.email=test@example.invalid",
+                    *args,
+                ], cwd=repo, env=env, text=True).strip()
+
+            def stage(commit, *paths):
+                return subprocess.run([
+                    "node", "--input-type=module", "-e",
+                    "const {stageCommittedInputs} = await import(process.argv[1]);"
+                    "stageCommittedInputs('.', process.argv[2], process.argv.slice(4), process.argv[3]);",
+                    (SCRIPTS / "release-manifest.mjs").as_uri(), str(target), commit, *paths,
+                ], cwd=source, env=env, capture_output=True, text=True)
+
+            git("init", "-q", "--template=")
+            tracked = source / "src" / "two words.bin"
+            data = b"binary\x00\n\xff\r\n"
+            tracked.write_bytes(data)
+            (repo / "outside").write_text("excluded")
+            git("add", "--force", ".")
+            git("commit", "-qm", "fixture")
+            head = git("rev-parse", "HEAD")
+            tracked.write_bytes(b"staged")
+            git("add", "--update")
+            tracked.write_bytes(b"edited")
+            (source / "src" / "extra").write_text("untracked")
+            result = stage(head, "src")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual([p for p in target.rglob("*") if p.is_file()], [target / "src" / tracked.name])
+            self.assertEqual((target / "src" / tracked.name).read_bytes(), data)
+            self.assertIn("must match the checked-out HEAD", stage("0" * 40, "src").stderr)
+            self.assertIn("Missing release input", stage(head, "absent").stderr)
+
+            (source / ".env.test").write_text("fixture")
+            git("add", "-f", "runner/.env.test")
+            git("commit", "-qm", "forbidden input")
+            self.assertIn("Forbidden release input", stage(git("rev-parse", "HEAD"), ".env.test").stderr)
+            self.assertFalse((target / ".env.test").exists())
+
+            # Record a symlink in Git even on systems without symlink privileges.
+            blob = git("rev-parse", "HEAD:outside")
+            git("update-index", "--add", "--cacheinfo", f"120000,{blob},runner/src/link")
+            git("commit", "-qm", "link")
+            self.assertIn("regular release inputs", stage(git("rev-parse", "HEAD"), "src").stderr)
+
     def test_guide_kit_ignores_file_times_and_creation_order(self):
         with tempfile.TemporaryDirectory() as tmp:
             files = {"Guide Check.cmd": b"test\r\n", "scripts/start.mjs": b"test\n"}

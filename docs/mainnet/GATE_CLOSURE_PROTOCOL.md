@@ -171,7 +171,7 @@ Each observation records `at`, monotonic `elapsedMs` since the first observation
 
 ### 4.5 Check independent rebuilds
 
-For `reproducibleArtifacts`, require a successful `jgc-node-release.yml` attempt for the signed commit. The verifier checks the two Linux builds, byte comparison and extracted runner rehearsal. The rehearsal step name must include the SHA-256 of three lowercase digests in order, one per line with a final LF. They cover the ZIP, the manifest inside it and the CycloneDX inventory. The signed files must reproduce this digest. Collect four files.
+For `reproducibleArtifacts`, require a successful `jgc-node-release.yml` attempt for the signed commit. The verifier checks two Linux builds and one Windows build, a byte comparison and an extracted runner rehearsal. The rehearsal step name must include the SHA-256 of three lowercase digests in order, one per line with a final LF. They cover the ZIP, the manifest inside it and the CycloneDX inventory. The signed files must reproduce this digest. Collect four files.
 
 1. The `release-archive` must have the same SHA-256 as the artifact presented for launch.
 2. The `release-manifest` must be the V2 inventory for that commit, mainnet chain, genesis and strict proof mode. Recompute the sorted file tree hash. Keep peer addresses out of the package.
@@ -180,7 +180,7 @@ For `reproducibleArtifacts`, require a successful `jgc-node-release.yml` attempt
 
 At least two independent reviewers from distinct organizations must each perform a clean rebuild, check the extracted contents and inventory, and sign the gate envelope. List precisely those key IDs in the attestation and external review. Keep machine and operator details private. Human reviewers establish actual independence, inspect the archive and confirm that the inventory is complete.
 
-The [current runner workflow](../../.github/workflows/jgc-node-release.yml) stages a testnet package. For a clean checkout set `JGC_RELEASE_COMMIT` to the full checked-out commit before staging. The current V1 testnet manifest cannot satisfy the V2 mainnet requirement. A passing comparison only describes the bytes tested.
+The [current runner workflow](../../.github/workflows/jgc-node-release.yml) stages a testnet package. In a clean checkout, run `npm ci` in `packages/jgc-node`, set `JGC_RELEASE_COMMIT` to the full hash of HEAD and run `npm run release:stage`. Staging reads the selected files from that Git commit and compiles them in a fresh directory. Leave `JGC_RELEASE_SEEDS` unset for the standard build. Any override appears in the manifest. Without a commit, staging uses local files for a `working-tree` rehearsal. The current V1 testnet manifest cannot satisfy the V2 mainnet requirement.
 
 ## 5. Proof registry gate (special case)
 

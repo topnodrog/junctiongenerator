@@ -1,30 +1,19 @@
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "fs";
 import { execFileSync } from "child_process";
 import { dirname, join, resolve } from "path";
 import { fileURLToPath, pathToFileURL } from "url";
 import {
   buildReleaseManifest,
   collectReleaseFiles,
+  stageCommittedInputs,
   validateReleaseManifestMetadata,
 } from "./release-manifest.mjs";
 
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const packageJson = JSON.parse(readFileSync(join(packageRoot, "package.json"), "utf8"));
-const version = packageJson.version;
-if (typeof version !== "string" || !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)) {
-  throw new Error("package.json must contain a valid release version");
-}
-
-const distRoot = join(packageRoot, "dist");
-if (!existsSync(join(distRoot, "scripts", "testnet-node.js"))) {
-  throw new Error("dist/scripts/testnet-node.js is missing; run npm run build first");
-}
-
 const releaseRoot = join(packageRoot, ".tmp", "release");
-const bundleName = `jgc-node-v${version}`;
-const bundleRoot = join(releaseRoot, bundleName);
+const inputs = join(releaseRoot, "inputs");
 rmSync(releaseRoot, { recursive: true, force: true });
-mkdirSync(bundleRoot, { recursive: true });
+mkdirSync(inputs, { recursive: true });
 
 const paths = [
   ".dockerignore",
@@ -56,34 +45,32 @@ const paths = [
   "tsconfig.json",
 ];
 
-for (const relativePath of paths) {
-  const source = join(packageRoot, relativePath);
-  if (!existsSync(source)) throw new Error(`release input is missing: ${relativePath}`);
-  const destination = join(bundleRoot, relativePath);
-  mkdirSync(dirname(destination), { recursive: true });
-  cpSync(source, destination, { recursive: true });
-}
-cpSync(distRoot, join(bundleRoot, "dist"), { recursive: true });
-
-const networks = await import(pathToFileURL(join(distRoot, "config", "networks.js")).href);
 const commit = process.env.JGC_RELEASE_COMMIT ?? "working-tree";
-if (commit !== "working-tree" && !/^[0-9a-f]{40}$/.test(commit)) {
-  throw new Error("JGC_RELEASE_COMMIT must be a full lowercase Git commit hash");
-}
-if (commit !== "working-tree") {
-  let head;
-  try {
-    head = execFileSync("git", ["rev-parse", "HEAD"], {
-      cwd: packageRoot,
-      encoding: "utf8",
-    }).trim();
-  } catch {
-    throw new Error("JGC_RELEASE_COMMIT requires a Git checkout");
+if (commit === "working-tree") {
+  // Local rehearsals also run from an extracted package with no Git checkout.
+  for (const path of paths) {
+    const destination = join(inputs, path);
+    mkdirSync(dirname(destination), { recursive: true });
+    cpSync(join(packageRoot, path), destination, { recursive: true });
   }
-  if (head !== commit) {
-    throw new Error(`JGC_RELEASE_COMMIT ${commit} does not match checked-out HEAD ${head}`);
-  }
+} else {
+  stageCommittedInputs(packageRoot, inputs, paths, commit);
 }
+
+const { version } = JSON.parse(readFileSync(join(inputs, "package.json"), "utf8"));
+if (typeof version !== "string" || !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)) {
+  throw new Error("package.json must contain a valid release version");
+}
+const bundleName = `jgc-node-v${version}`;
+const bundleRoot = join(releaseRoot, bundleName);
+renameSync(inputs, bundleRoot);
+
+// Build only the staged sources. A local dist folder may contain stale code.
+execFileSync(process.execPath, [fileURLToPath(import.meta.resolve("typescript/bin/tsc")), "--project", "."],
+  { cwd: bundleRoot, stdio: "inherit" });
+const distRoot = join(bundleRoot, "dist");
+if (!existsSync(join(distRoot, "scripts", "testnet-node.js"))) throw new Error("Missing compiled runner");
+const networks = await import(pathToFileURL(join(distRoot, "config", "networks.js")).href);
 
 const baseManifest = {
   artifact: bundleName,
