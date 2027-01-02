@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { work } from "./batch.mjs";
 import { testNode } from "./network.mjs";
 import { collect, hash, hostedRound, publicBatch, read, replay } from "./replay.mjs";
+import { recoverCopies } from "./storage.mjs";
 
 console.debug = console.log = console.warn = console.info = console.error = () => {};
 const context = { revision: "ab".repeat(20), id: "73", attempt: "2" };
@@ -16,9 +17,11 @@ const node = testNode();
 const batches = [1, 2, 3].map(slot =>
   publicBatch(work(round, slot, node.getChainInfo(), node.getCurrentDifficultyBits())));
 
-test("the archived hosted calculation still replays with its published checksum", async () => {
+test("the archived hosted calculation survives losing each encrypted copy and replays with its published checksum", async () => {
   const record = read(new URL("../../../../docs/evidence/guide-pilot/guide-replay.json", import.meta.url), 128 * 1024);
-  const result = await replay(record, "836ceb4a1f1d8c1b323963a3b251a543cc9cf09bda0bd1a4691d5305f3444eeb");
+  const restored = await recoverCopies(record);
+  assert.ok(restored.equals(record));
+  const result = await replay(restored, "836ceb4a1f1d8c1b323963a3b251a543cc9cf09bda0bd1a4691d5305f3444eeb");
   assert.equal(result.revision, "c11f6b9602b8ea354ac57b1e1a8534f59935c9ac");
   assert.deepEqual(result.missing, []);
   assert.equal(Object.keys(result.best).length, 6);
