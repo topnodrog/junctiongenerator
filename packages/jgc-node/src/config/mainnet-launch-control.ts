@@ -1,6 +1,6 @@
 import { createPrivateKey, createPublicKey, sign, verify } from "node:crypto";
 import { canonicalJson, keyFingerprint, sha256Canonical } from "../crypto/signed-json.js";
-import { verifyGateFiles, type GateEvidenceContext } from "./gate-artifacts.js";
+import type { GateEvidenceContext } from "./gate-artifacts.js";
 import { CI_ATTEMPT, rebuildDigest, releaseSuites, successfulAttempt, suiteDigest, type VerifiedAttempt } from "./gate-ci.js";
 import {
   MAINNET_GATE_KEYS,
@@ -224,6 +224,7 @@ export interface PolicyEvaluation {
   readonly valid: boolean;
   readonly reasons: readonly string[];
   readonly keyById: ReadonlyMap<string, TrustedKey>;
+  readonly quorum?: Pick<LaunchPolicy, "threshold" | "minIndependentReviewers">;
 }
 
 export function evaluateLaunchPolicy(policy: unknown): PolicyEvaluation {
@@ -289,7 +290,10 @@ export function evaluateLaunchPolicy(policy: unknown): PolicyEvaluation {
       reasons.push("launch policy requires more independent reviewers than it trusts");
     }
   }
-  return { valid: reasons.length === 0, reasons, keyById };
+  const quorum = reasons.length ? undefined : {
+    threshold: p.threshold as number, minIndependentReviewers: p.minIndependentReviewers as number,
+  };
+  return { valid: reasons.length === 0, reasons, keyById, quorum };
 }
 
 export interface EnvelopeEvaluation {
@@ -522,7 +526,11 @@ export async function evaluateGateLedger(
       } else if (p.externalReview !== undefined) {
         gateReasons.push("unexpected external review without a required report file");
       }
-      if (!gateReasons.length) gateReasons.push(...verifyGateFiles(p, context, policyEval));
+      if (!gateReasons.length) {
+        // The governance artifact replays decisions using this module's authority checks.
+        const { verifyGateFiles } = await import("./gate-artifacts.js");
+        gateReasons.push(...verifyGateFiles(p, context, policyEval));
+      }
       if (!gateReasons.length) {
         if (!runs.has(p.ciRun)) runs.set(p.ciRun, await successfulAttempt(p.ciRun, p.releaseCommit));
         const workflow = runs.get(p.ciRun);

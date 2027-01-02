@@ -6,13 +6,19 @@
 
 # Mainnet remaining-gates handoff
 
+## January 2027 engineering update
+
+The [governance rehearsal](GOVERNANCE.md) exercises signed decisions, budget
+limits, delayed upgrades and emergency key replacement offline. Its test
+suite now exists. The rehearsal grants no live authority or gate approval.
+
 ## December 2026 gate check
 
 The compiled baseline still has ten open gates. Deterministic consensus and peer authentication pass their engineering checks. All twelve gates need signed evidence for the same release commit. The checked-in ledger has zero records, the trust policy has zero keys and the compiled proof registry contains placeholders.
 
 The runner release workflow compares the ZIP, CycloneDX inventory and checksums from clean Windows, Ubuntu 22.04 and Ubuntu 24.04 builds. Use a fresh checkout so the node package’s line-ending rules apply. All three builds must match before a tag can publish. The mainnet gate still requires the intended genesis, verified signing authority and signed rebuilds from independent organizations.
 
-From a source checkout, `npm run pq:evaluate` in `packages/jgc-node` runs the pinned Rust research harness and its saved-proof checks. Production proof selection, the shielded payment implementation and independent cryptographic review remain open. The payment-privacy and governance contracts name future test suites (`shielded-payments.test.ts` and `governance.test.ts`). Those suites require the underlying protocol implementations.
+From a source checkout, `npm run pq:evaluate` in `packages/jgc-node` runs the pinned Rust research harness and its saved-proof checks. Production proof selection, the shielded payment implementation and independent cryptographic review remain open. The payment-privacy contract still names a future suite (`shielded-payments.test.ts`).
 
 External Windows and Linux observers synced the testnet from genesis to block 4,368 and retained the checkpoint through an offline restart. The release-specific multi-host soak still needs the specified duration, seed-loss and reorganization evidence. [Windows results](https://github.com/topnodrog/junctiongenerator/actions/runs/47566884659/job/145820547606) and [Linux results](https://github.com/topnodrog/junctiongenerator/actions/runs/47566319656/job/145818800186).
 
@@ -88,7 +94,7 @@ not pre-approved gate completion.
 | `postQuantumSecurity` | Inventory every key/hash/proof/transport/backup/upgrade assumption. Resolve exact backend security and distribution decisions, then define full-length commitments and a versioned migration. Inspect `pq-signatures.ts`, `pq-stealth.ts`, wallet and transport code. | External composition review, concrete security parameters, downgrade/replay resistance, recoverable PQ keys and no remaining classical weak link hidden behind ML-DSA |
 | `paymentPrivacy` | Review the [V3 requirements](SHIELDED_PAYMENTS_V3_DESIGN.md), then freeze concrete note/descriptor/nullifier/encryption formats before implementation. Keep amounts/linkage and sender-known spend defects explicit. | Sender/viewer cannot spend; hidden values/linkage; range/conservation, ownership, membership, nullifier uniqueness, tamper, scanning/recovery/change and adversarial reorg tests; external review |
 | `usefulServices` | Extend authenticated assigned work into authorized remote dispatch with buyer funding/reservation and one durable settlement transition. Inspect `src/broker/assigned-work.ts`, `compute-broker.ts`, `verification.ts`, `src/consensus/settlement-transaction.ts`. Storage also needs encrypted contracts, availability challenges, replication/repair and funding. | Exactly-once debit/completion/payment under duplicate delivery, cancellation, timeout, crashes and reorgs; independently verifiable computation/availability |
-| `governance` | Define enforceable authority boundaries and state transitions for proposals, budgets, upgrades and emergencies before connecting model decisions. Start with a versioned authority policy and unauthorized-action tests; the readiness field is not an implementation. | Model output cannot authorize consensus changes; accountable/quorum-approved actions, budget limits, delayed versioned upgrades, recovery/key-rotation tests |
+| `governance` | Review the [offline authority limits](GOVERNANCE.md), establish trusted height and checkpoint custody, and rehearse recovery with real independent reviewers. | Signed decisions with strict authority limits, bounded budgets, delayed upgrades and recovery drills. Model output alone has no authority. |
 | `permissionlessProduction` | Bind proposer identity/authorization into candidate block validation and enforce the schedule; remove dependence on a designated operator. Inspect `src/consensus/proposer.ts`, `src/network/node.ts`, `src/scripts/testnet-node.ts`. | Wrong/ineligible proposer rejection, offline proposer/liveness/fork tests, restart/reorg determinism and multi-operator evidence; preserve pilot rules |
 | `validatorEconomics` | Specify activation heights, bonds, issuance, fees, rewards, audits and slashing as consensus-owned transitions. Start by tracing bond/settlement primitives into actual validation. Inspect `src/consensus/validator-bonds.ts`, `settlement-transaction.ts`, `emission.ts`, `src/broker/audit-protocol.ts`. | Conservation and deterministic reward/slash outcomes; no double rewards or replayed penalties; crash/reorg and adversarial collusion tests |
 | `reproducibleArtifacts` | Turn content inventories into independent clean-build comparisons, signed release artifacts, SBOM and pinned genesis acceptance. Start by recording two clean build environments and identifying nondeterministic outputs. Inspect `scripts/stage-runner-release.mjs`, `release-manifest.mjs`, `verify-release-bundle.mjs`. | Matching independently reproduced artifacts and provenance, verified signing authority, dependency inventory and genesis identity; a local bundle hash alone is insufficient |
